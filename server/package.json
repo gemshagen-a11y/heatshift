@@ -1,0 +1,12 @@
+{
+  "name": "signalservice-server",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Testserver for Signalservice: database, filupload, login med SMS-kode, roller og revisionslog",
+  "engines": { "node": ">=22.5" },
+  "scripts": {
+    "start": "node server.js",
+    "admin": "node admin.js",
+    "seed": "node admin.js seed-demo"
+  }
+}

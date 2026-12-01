@@ -1,0 +1,688 @@
+<title>Signal Service Film</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..800&family=Instrument+Sans:wght@400;500;600&family=JetBrains+Mono:wght@500;600&display=swap">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
+<style>
+/* Layout: a 1600x900 film frame scaled to fit, narrated scene by scene; slim controls and transcript below. Deliberately dark in both themes, like a screening room. */
+:root {
+  --ink: #070b10; --ink-2: #0d141c; --glass: rgba(255, 255, 255, .055); --glass-hi: rgba(255, 255, 255, .12);
+  --fg: #eef3f8; --fg-2: #9fb0c0; --fg-3: #5f7183;
+  --line: #5bb8ff; --go: #3ddc97; --wait: #ffb547; --stop: #ff5a4e;
+  --display: "Archivo", "Helvetica Neue", Arial, sans-serif; --body: "Instrument Sans", "Helvetica Neue", Arial, sans-serif; --mono: "JetBrains Mono", ui-monospace, monospace;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { background: var(--ink); color: var(--fg); font: 15px/1.55 var(--body); }
+.page { max-width: 1240px; margin: 0 auto; padding-block: 28px 64px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: grid; gap: 18px; }
+.page-h { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.page-h h1 { margin: 0; font: 700 22px/1.1 var(--display); font-stretch: 112%; letter-spacing: .01em; }
+.page-h span { color: var(--fg-2); font-size: 13.5px; }
+:focus-visible { outline: 2px solid var(--line); outline-offset: 3px; }
+
+/* the frame */
+.frame { position: relative; aspect-ratio: 16 / 9; max-width: 100%; background: var(--ink); border-radius: 16px; overflow: hidden; container-type: inline-size; box-shadow: 0 40px 120px rgba(0, 0, 0, .6), 0 0 0 1px rgba(255, 255, 255, .06); }
+.frame:fullscreen { border-radius: 0; aspect-ratio: auto; width: 100vw; height: 100vh; }
+.stage { position: absolute; left: 0; top: 0; width: 1600px; height: 900px; transform-origin: 0 0; overflow: hidden; font-family: var(--body); color: var(--fg);
+  background: radial-gradient(1200px 700px at 70% 20%, #11283b 0%, transparent 60%), radial-gradient(900px 600px at 10% 90%, #0f1d2a 0%, transparent 60%), var(--ink); }
+.grid-bg { position: absolute; inset: -100px; background-image: linear-gradient(rgba(91, 184, 255, .05) 1px, transparent 1px), linear-gradient(90deg, rgba(91, 184, 255, .05) 1px, transparent 1px); background-size: 80px 80px; mask-image: radial-gradient(closest-side, #000 40%, transparent 100%); }
+.grain { position: absolute; inset: 0; width: 100%; height: 100%; opacity: .07; mix-blend-mode: overlay; pointer-events: none; image-rendering: pixelated; }
+.vignette { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse at center, transparent 55%, rgba(0, 0, 0, .55) 100%); }
+.scene { position: absolute; inset: 0; }
+.cam { position: absolute; inset: 0; transform-origin: 50% 50%; }
+
+/* overlay (not scaled) */
+.ovl { position: absolute; inset: 0; pointer-events: none; display: grid; grid-template-rows: auto 1fr auto; }
+.chap { padding: clamp(10px, 2.4cqw, 34px) clamp(12px, 3cqw, 44px); display: flex; gap: .9em; align-items: center; font: 600 clamp(9px, 1.05cqw, 14px)/1 var(--mono); letter-spacing: .18em; text-transform: uppercase; color: var(--fg-2); }
+.chap b { color: var(--fg); font-weight: 600; }
+.chap i { width: 2.6em; height: 1px; background: var(--fg-3); }
+.cap { justify-self: center; align-self: end; margin-bottom: clamp(10px, 3cqw, 46px); max-width: 74%; text-align: center; font: 500 clamp(12px, 1.9cqw, 27px)/1.38 var(--body); letter-spacing: .005em; color: #fff; text-shadow: 0 2px 18px rgba(0, 0, 0, .9), 0 0 2px rgba(0, 0, 0, .9); text-wrap: balance; }
+.cap.off { visibility: hidden; }
+.cap span { display: inline-block; }
+.start { position: absolute; inset: 0; border: 0; padding: 0; background: radial-gradient(ellipse at center, rgba(7, 11, 16, .35), rgba(7, 11, 16, .8)); color: #fff; cursor: pointer; display: grid; place-items: center; pointer-events: auto; font: inherit; }
+.start .in { display: grid; justify-items: center; gap: clamp(8px, 1.4cqw, 20px); }
+.start .ring { width: clamp(56px, 8cqw, 112px); aspect-ratio: 1; border-radius: 50%; display: grid; place-items: center; background: rgba(255, 255, 255, .08); box-shadow: 0 0 0 1px rgba(255, 255, 255, .35), 0 0 60px rgba(91, 184, 255, .35); transition: transform .3s; }
+.start:hover .ring { transform: scale(1.06); }
+.start svg { width: 34%; margin-left: 8%; }
+.start b { font: 700 clamp(14px, 2.2cqw, 30px)/1 var(--display); font-stretch: 115%; letter-spacing: .02em; }
+.start small { font: 500 clamp(10px, 1.1cqw, 15px)/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--fg-2); }
+
+/* controls */
+.ctl { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; }
+.ctl button, .ctl select { font: 600 13px/1 var(--body); color: var(--fg); background: var(--ink-2); border: 1px solid rgba(255, 255, 255, .12); border-radius: 999px; padding: 9px 14px; cursor: pointer; }
+.ctl button.main { background: var(--fg); color: var(--ink); border-color: var(--fg); min-width: 84px; }
+.ctl button[aria-pressed="false"] { color: var(--fg-3); }
+.ctl select { max-width: 100%; min-width: 0; }
+.ctl label { color: var(--fg-2); font-size: 13px; }
+.prog { position: relative; flex: 1 1 100%; height: 22px; display: flex; gap: 4px; align-items: center; }
+.prog button { all: unset; cursor: pointer; flex: var(--w) 1 0; height: 22px; display: flex; align-items: center; }
+.prog button i { display: block; width: 100%; height: 3px; background: rgba(255, 255, 255, .14); border-radius: 2px; overflow: hidden; }
+.prog button i b { display: block; height: 100%; width: 0; background: var(--fg); }
+.prog button:focus-visible i { outline: 2px solid var(--line); outline-offset: 4px; }
+.note { color: var(--fg-2); font-size: 13.5px; }
+.note.warn { color: var(--fg); border-left: 3px solid var(--wait); padding-left: 10px; }
+details { border-top: 1px solid rgba(255, 255, 255, .1); padding-top: 12px; }
+summary { cursor: pointer; color: var(--fg-2); font-weight: 600; }
+.script { display: grid; gap: 10px; margin-top: 12px; max-width: 80ch; }
+.script p { margin: 0; color: var(--fg-2); }
+.script b { color: var(--fg); font: 600 12px/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; display: block; margin-bottom: 4px; }
+
+/* film components (stage px) */
+.glass { position: absolute; background: linear-gradient(180deg, rgba(255, 255, 255, .085), rgba(255, 255, 255, .03)); border: 1px solid rgba(255, 255, 255, .12); border-radius: 22px; box-shadow: 0 40px 90px rgba(0, 0, 0, .5), inset 0 1px 0 rgba(255, 255, 255, .1); }
+.eyebrow { font: 600 15px/1 var(--mono); letter-spacing: .2em; text-transform: uppercase; color: var(--fg-2); }
+.h-xl { font: 800 132px/.92 var(--display); font-stretch: 118%; letter-spacing: -.01em; }
+.h-l { font: 750 64px/1 var(--display); font-stretch: 112%; letter-spacing: -.005em; }
+.h-m { font: 700 34px/1.1 var(--display); font-stretch: 108%; }
+.mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.pane-h { display: flex; justify-content: space-between; align-items: center; padding: 26px 30px 18px; border-bottom: 1px solid rgba(255, 255, 255, .08); }
+.row { display: grid; align-items: center; gap: 18px; padding: 18px 30px; border-bottom: 1px solid rgba(255, 255, 255, .06); font-size: 22px; position: relative; }
+.row:last-child { border-bottom: 0; }
+.row .k { color: var(--fg-2); }
+.row .v { text-align: right; font-family: var(--mono); font-size: 21px; }
+.badge { display: inline-flex; align-items: center; gap: 8px; font: 600 14px/1 var(--mono); letter-spacing: .14em; text-transform: uppercase; padding: 8px 14px; border-radius: 999px; border: 1px solid currentColor; }
+.badge.stop { color: var(--stop); background: rgba(255, 90, 78, .1); } .badge.go { color: var(--go); background: rgba(61, 220, 151, .1); } .badge.wait { color: var(--wait); background: rgba(255, 181, 71, .1); } .badge.info { color: var(--line); background: rgba(91, 184, 255, .1); }
+.mail { position: absolute; width: 330px; padding: 18px 20px; border-radius: 16px; background: linear-gradient(180deg, #1b2733, #131c25); border: 1px solid rgba(255, 255, 255, .1); box-shadow: 0 20px 50px rgba(0, 0, 0, .5); display: grid; gap: 9px; }
+.mail .t { font: 600 17px/1.2 var(--body); } .mail .s { font: 500 13px/1 var(--mono); color: var(--fg-3); }
+.mail .bar { height: 7px; border-radius: 4px; background: rgba(255, 255, 255, .08); }
+.sheet { position: absolute; border-radius: 14px; overflow: hidden; background: #f4f7f5; color: #17241c; box-shadow: 0 40px 90px rgba(0, 0, 0, .55); font: 500 19px/1 var(--mono); }
+.sheet .r { display: grid; grid-template-columns: 1.3fr 1fr 1.3fr 1fr; }
+.sheet .r span { padding: 15px 16px; border-right: 1px solid #d8e0db; border-bottom: 1px solid #d8e0db; white-space: nowrap; overflow: hidden; }
+.sheet .hd span { background: #1e6f45; color: #fff; font-family: var(--body); font-weight: 600; }
+.sheet .cell { display: inline-block; overflow: hidden; vertical-align: bottom; }
+.tag { position: absolute; font: 700 30px/1 var(--display); font-stretch: 110%; color: #fff; padding: 16px 24px; border-radius: 14px; background: rgba(255, 90, 78, .16); border: 1px solid rgba(255, 90, 78, .6); box-shadow: 0 0 40px rgba(255, 90, 78, .25); }
+.track { position: absolute; inset: 0; overflow: visible; }
+.track path { fill: none; }
+.fcard { position: absolute; width: 520px; }
+.clockring circle { fill: none; }
+.lockic { width: 26px; height: 26px; flex: none; overflow: visible; }
+.field { display: grid; grid-template-columns: 1fr auto 26px; gap: 16px; }
+.head-wrap { position: absolute; }
+.thumb { position: absolute; width: 150px; height: 104px; border-radius: 12px; background: linear-gradient(135deg, #2c3f52, #18232e); border: 1px solid rgba(255, 255, 255, .18); box-shadow: 0 20px 40px rgba(0, 0, 0, .5); display: grid; place-items: center; overflow: hidden; }
+.thumb::after { content: ""; position: absolute; inset: auto 0 0 0; height: 46%; background: linear-gradient(transparent, rgba(0, 0, 0, .4)); }
+.chk { display: grid; grid-template-columns: 44px 1fr; gap: 20px; align-items: center; padding: 20px 30px; font-size: 23px; border-bottom: 1px solid rgba(255, 255, 255, .06); color: var(--fg-2); }
+.chk:last-child { border-bottom: 0; }
+.chk svg { width: 44px; height: 44px; overflow: visible; }
+.beam { position: absolute; left: 0; right: 0; height: 120px; background: linear-gradient(180deg, transparent, rgba(91, 184, 255, .22), rgba(91, 184, 255, .55) 50%, transparent 51%); mix-blend-mode: screen; pointer-events: none; }
+.strike { position: absolute; left: 30px; right: 30px; top: 50%; height: 3px; background: var(--stop); transform-origin: left center; box-shadow: 0 0 14px rgba(255, 90, 78, .7); }
+.bubble { position: absolute; padding: 16px 22px; border-radius: 16px 16px 16px 4px; background: #24313d; border: 1px solid rgba(255, 255, 255, .14); font: 500 21px/1.3 var(--body); color: var(--fg); box-shadow: 0 20px 50px rgba(0, 0, 0, .45); }
+.btn-ok { position: absolute; display: inline-flex; align-items: center; gap: 14px; padding: 20px 34px; border-radius: 999px; background: var(--go); color: #062217; font: 700 24px/1 var(--display); font-stretch: 110%; box-shadow: 0 16px 40px rgba(61, 220, 151, .35); }
+.burst { position: absolute; width: 18px; height: 18px; border-radius: 50%; border: 3px solid var(--go); }
+.pill { position: absolute; font: 600 18px/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--fg); padding: 14px 20px; border-radius: 999px; background: rgba(255, 255, 255, .07); border: 1px solid rgba(255, 255, 255, .16); }
+.redact { display: block; height: 22px; border-radius: 6px; background: repeating-linear-gradient(-45deg, #3a4653 0 10px, #2c3743 10px 20px); transform-origin: left center; }
+.tile { position: absolute; width: 322px; height: 290px; padding: 32px; display: grid; align-content: space-between; }
+.tile .num { font: 800 70px/1 var(--display); font-stretch: 120%; }
+.tile .k { font: 700 28px/1.12 var(--display); font-stretch: 106%; }
+.tile .s { color: var(--fg-2); font-size: 19px; line-height: 1.35; }
+.itbadge { position: absolute; display: flex; gap: 18px; align-items: center; padding: 22px 28px; font: 700 26px/1.1 var(--display); font-stretch: 106%; }
+.itbadge svg { width: 40px; height: 40px; flex: none; }
+.url { font: 500 26px/1 var(--mono); color: var(--line); letter-spacing: .02em; }
+.ripple { position: absolute; width: 30px; height: 30px; margin: -15px 0 0 -15px; border-radius: 50%; border: 2px solid var(--stop); }
+.nogsap { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 40px; font-size: 28px; color: var(--fg-2); }
+@media (prefers-reduced-motion: reduce) { .start .ring { transition: none; } }
+</style>
+
+<div class="page">
+  <div class="page-h"><h1>Signal Service</h1><span>From report to payment · about 3 minutes · narrated in English</span></div>
+
+  <div class="frame" id="frame">
+    <div class="stage" id="stage">
+      <div class="grid-bg" id="gridbg"></div>
+      <div class="cam" id="cam"><div class="scene" id="scene"></div></div>
+      <canvas class="grain" id="grain" width="320" height="180"></canvas>
+      <div class="vignette"></div>
+    </div>
+    <div class="ovl">
+      <div class="chap" id="chap"><b id="chap-n">00</b><i></i><span id="chap-t">Signal Service</span></div>
+      <div></div>
+      <div class="cap" id="cap"></div>
+    </div>
+    <button class="start" id="start" aria-label="Play the film with sound"><span class="in"><span class="ring"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4l14 8-14 8z" fill="#fff"/></svg></span><b>Play with sound</b><small>About 3 min · narration · music</small></span></button>
+  </div>
+
+  <div class="ctl" aria-label="Playback">
+    <button class="main" id="b-play">Play</button>
+    <button id="b-prev" aria-label="Previous chapter">Prev</button>
+    <button id="b-next" aria-label="Next chapter">Next</button>
+    <button id="b-voice" aria-pressed="true">Voice on</button>
+    <button id="b-music" aria-pressed="true">Music on</button>
+    <button id="b-cap" aria-pressed="true">Captions on</button>
+    <button id="b-full">Full screen</button>
+    <label for="voice">Narrator</label><select id="voice"></select>
+    <div class="prog" id="prog" role="group" aria-label="Chapters"></div>
+  </div>
+  <p class="note" id="vnote">The narration uses the best English voice installed in your browser.</p>
+  <details><summary>Transcript</summary><div class="script" id="script"></div></details>
+</div>
+
+<script>
+(() => {
+"use strict";
+const $ = id => document.getElementById(id);
+const stage = $("stage"), scene = $("scene"), cam = $("cam"), frame = $("frame");
+if (!window.gsap) { scene.innerHTML = `<div class="nogsap">The animation library could not load. Check the connection and reload the page.</div>`; return; }
+const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const W = 1600, H = 900;
+
+// ---------- scale the 1600x900 stage to the frame ----------
+function fit() { const r = frame.getBoundingClientRect(); const s = Math.min(r.width / W, r.height / H); stage.style.transform = `translate(${(r.width - W * s) / 2}px, ${(r.height - H * s) / 2}px) scale(${s})`; }
+new ResizeObserver(fit).observe(frame); fit();
+
+// ---------- film grain ----------
+const g = $("grain").getContext("2d"), gi = g.createImageData(320, 180); let gf = 0;
+function grain() { const d = gi.data; for (let i = 0; i < d.length; i += 4) { const v = Math.random() * 255; d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255; } g.putImageData(gi, 0, 0); }
+grain(); if (!reduce) gsap.ticker.add(() => { if (++gf % 4 === 0) grain(); });
+
+// ---------- audio: music bed and sound design ----------
+let ac = null, master, musicBus, sfxBus, verb, musicOn = true, voiceOn = true, capOn = true;
+function audio() {
+  if (ac) return ac;
+  try {
+    ac = new (window.AudioContext || window.webkitAudioContext)();
+    master = ac.createGain(); master.gain.value = .9; master.connect(ac.destination);
+    musicBus = ac.createGain(); musicBus.gain.value = 0; musicBus.connect(master);
+    sfxBus = ac.createGain(); sfxBus.gain.value = .5; sfxBus.connect(master);
+    verb = ac.createConvolver(); const len = ac.sampleRate * 3.2, ir = ac.createBuffer(2, len, ac.sampleRate);
+    for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.6); }
+    verb.buffer = ir; const vg = ac.createGain(); vg.gain.value = .35; verb.connect(vg); vg.connect(master);
+  } catch (e) { ac = null; }
+  return ac;
+}
+// ambient pad: slow chord changes through a breathing low-pass filter, a soft pulse underneath
+const CHORDS = [[110, 164.8, 196, 246.9, 329.6], [87.3, 130.8, 164.8, 220, 261.6], [130.8, 196, 246.9, 329.6, 392], [98, 146.8, 196, 246.9, 293.7]];
+let music = null;
+function startMusic() {
+  if (!audio() || music) return;
+  const t = ac.currentTime, filt = ac.createBiquadFilter(); filt.type = "lowpass"; filt.frequency.value = 700; filt.Q.value = .7;
+  const lfo = ac.createOscillator(), lg = ac.createGain(); lfo.frequency.value = .05; lg.gain.value = 380; lfo.connect(lg); lg.connect(filt.frequency); lfo.start();
+  filt.connect(musicBus); filt.connect(verb);
+  const voices = [];
+  for (let k = 0; k < 5; k++) for (const det of [-7, 7]) { const o = ac.createOscillator(), og = ac.createGain(); o.type = "sawtooth"; o.detune.value = det; og.gain.value = .022; o.connect(og); og.connect(filt); o.start(); voices.push({ o, k }); }
+  let ci = 0; const setChord = when => { const ch = CHORDS[ci++ % CHORDS.length]; voices.forEach(v => v.o.frequency.setTargetAtTime(ch[v.k], when, 1.2)); };
+  setChord(t);
+  const pulse = ac.createGain(); pulse.gain.value = .0; pulse.connect(musicBus);
+  const sub = ac.createOscillator(); sub.type = "sine"; sub.frequency.value = 55; sub.connect(pulse); sub.start();
+  let beat = 0; const bpm = 84, spb = 60 / bpm; let next = t + .1;
+  const sched = setInterval(() => {
+    if (!ac) return;
+    while (next < ac.currentTime + .4) {
+      pulse.gain.setValueAtTime(.0, next); pulse.gain.linearRampToValueAtTime(.08, next + .02); pulse.gain.exponentialRampToValueAtTime(.0005, next + .45);
+      if (beat % 16 === 0 && beat > 0) setChord(next);
+      // sparse shimmer notes
+      if (beat % 4 === 2 && Math.random() < .45) { const ch = CHORDS[(ci + 3) % CHORDS.length], f = ch[2 + Math.floor(Math.random() * 3)] * 2, o = ac.createOscillator(), og = ac.createGain();
+        o.type = "sine"; o.frequency.value = f; og.gain.setValueAtTime(0, next); og.gain.linearRampToValueAtTime(.025, next + .02); og.gain.exponentialRampToValueAtTime(.0001, next + 2.2); o.connect(og); og.connect(verb); og.connect(musicBus); o.start(next); o.stop(next + 2.4); }
+      beat++; next += spb;
+    }
+  }, 120);
+  music = { stop() { clearInterval(sched); try { voices.forEach(v => v.o.stop()); sub.stop(); lfo.stop(); } catch (e) {} } };
+  musicBus.gain.setTargetAtTime(musicOn ? .55 : 0, ac.currentTime, 1.5);
+}
+function duck(on) { if (ac && musicOn) musicBus.gain.setTargetAtTime(on ? .28 : .55, ac.currentTime, .4); }
+function sfx(kind) {
+  if (!ac || !voiceOn && !musicOn) return;
+  const t = ac.currentTime, out = ac.createGain(); out.gain.value = 1; out.connect(sfxBus); out.connect(verb);
+  const tone = (f, s, d, type = "sine", f2, vol = .3) => { const o = ac.createOscillator(), og = ac.createGain(); o.type = type; o.frequency.setValueAtTime(f, t + s); if (f2) o.frequency.exponentialRampToValueAtTime(f2, t + s + d);
+    og.gain.setValueAtTime(0, t + s); og.gain.linearRampToValueAtTime(vol, t + s + .008); og.gain.exponentialRampToValueAtTime(.0001, t + s + d); o.connect(og); og.connect(out); o.start(t + s); o.stop(t + s + d + .05); };
+  const noise = (d, f1, f2, vol = .25) => { const n = ac.createBufferSource(), b = ac.createBuffer(1, ac.sampleRate * d, ac.sampleRate), x = b.getChannelData(0); for (let i = 0; i < x.length; i++) x[i] = Math.random() * 2 - 1;
+    const f = ac.createBiquadFilter(); f.type = "bandpass"; f.Q.value = 1.2; f.frequency.setValueAtTime(f1, t); f.frequency.exponentialRampToValueAtTime(f2, t + d); const ng = ac.createGain(); ng.gain.setValueAtTime(0, t); ng.gain.linearRampToValueAtTime(vol, t + d * .5); ng.gain.linearRampToValueAtTime(0, t + d);
+    n.buffer = b; n.connect(f); f.connect(ng); ng.connect(out); n.start(t); };
+  if (kind === "whoosh") noise(.7, 300, 3200, .22);
+  if (kind === "rise") noise(1.6, 200, 5000, .16);
+  if (kind === "blip") { tone(1240, 0, .09, "sine", null, .18); tone(1860, .05, .12, "sine", null, .12); }
+  if (kind === "tick") tone(2200, 0, .05, "square", null, .05);
+  if (kind === "lock") { tone(420, 0, .06, "square", 200, .12); tone(900, .05, .05, "square", null, .08); }
+  if (kind === "stamp") { tone(160, 0, .35, "triangle", 50, .5); noise(.12, 1800, 600, .2); }
+  if (kind === "alert") { tone(660, 0, .16, "triangle", null, .22); tone(520, .2, .22, "triangle", null, .22); }
+  if (kind === "chime") { [523.3, 659.3, 784, 1046.5].forEach((f, i) => tone(f, i * .09, 1.4, "sine", null, .16)); }
+  if (kind === "hit") { tone(70, 0, .8, "sine", 38, .6); noise(.5, 2000, 200, .12); }
+}
+
+// ---------- svg helpers ----------
+const NS = "http://www.w3.org/2000/svg";
+const lockSvg = `<svg class="lockic" viewBox="0 0 26 26"><path class="shackle" d="M8 12V8a5 5 0 0 1 10 0v4" fill="none" stroke="var(--wait)" stroke-width="2.6" stroke-linecap="round"/><rect x="5" y="11.5" width="16" height="12" rx="3" fill="var(--wait)"/></svg>`;
+const checkSvg = c => `<svg viewBox="0 0 44 44"><circle cx="22" cy="22" r="20" fill="none" stroke="rgba(255,255,255,.2)" stroke-width="2"/><circle class="fill" cx="22" cy="22" r="20" fill="${c}" opacity="0" /><path class="tick" d="M13 22.5l6 6 12-13" fill="none" stroke="#062217" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const warnSvg = `<svg viewBox="0 0 44 44"><circle cx="22" cy="22" r="20" fill="none" stroke="rgba(255,255,255,.2)" stroke-width="2"/><circle class="fill" cx="22" cy="22" r="20" fill="var(--wait)" opacity="0"/><path class="tick" d="M22 12v13M22 31v.5" fill="none" stroke="#2a1a00" stroke-width="4" stroke-linecap="round"/></svg>`;
+const ARC = "M -60 690 C 260 420, 560 230, 900 260 S 1420 520, 1680 360";
+function trackSvg(dots = 59, extra = "") {
+  return `<svg class="track" viewBox="0 0 1600 900"><defs><linearGradient id="lg" x1="0" x2="1"><stop offset="0" stop-color="#5bb8ff" stop-opacity="0"/><stop offset=".25" stop-color="#5bb8ff"/><stop offset=".8" stop-color="#3ddc97"/><stop offset="1" stop-color="#3ddc97" stop-opacity="0"/></linearGradient>
+    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="6" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
+    <path class="arc-glow" d="${ARC}" stroke="url(#lg)" stroke-width="10" opacity=".25" filter="url(#glow)"/><path class="arc" d="${ARC}" stroke="url(#lg)" stroke-width="2.5"/><g class="dots"></g>${extra}</svg>`;
+}
+function placeDots(svg, n = 59) {
+  const p = svg.querySelector(".arc"), L = p.getTotalLength(), gd = svg.querySelector(".dots"), pts = [];
+  for (let i = 0; i < n; i++) { const pt = p.getPointAtLength(L * (.06 + .88 * i / (n - 1))); pts.push(pt);
+    const c = document.createElementNS(NS, "circle"); c.setAttribute("cx", pt.x); c.setAttribute("cy", pt.y); c.setAttribute("r", i % 6 === 0 ? 6 : 4); c.setAttribute("fill", "#cfe8ff"); gd.appendChild(c); }
+  return { len: L, pts, dots: [...gd.children] };
+}
+const drawIn = (el, len) => { el.style.strokeDasharray = len; el.style.strokeDashoffset = len; };
+const signalHead = `<svg viewBox="0 0 220 560" width="220" height="560"><defs><radialGradient id="rOn" cx=".45" cy=".4"><stop offset="0" stop-color="#ffd0cc"/><stop offset=".35" stop-color="#ff5a4e"/><stop offset="1" stop-color="#7d1710"/></radialGradient>
+  <radialGradient id="off" cx=".45" cy=".4"><stop offset="0" stop-color="#3c4650"/><stop offset="1" stop-color="#151b21"/></radialGradient><linearGradient id="body" x1="0" x2="1"><stop offset="0" stop-color="#1d252d"/><stop offset=".5" stop-color="#2a343e"/><stop offset="1" stop-color="#141a20"/></linearGradient>
+  <filter id="lampglow" x="-100%" y="-100%" width="300%" height="300%"><feGaussianBlur stdDeviation="18"/></filter></defs>
+  <rect x="20" y="10" width="180" height="540" rx="38" fill="url(#body)" stroke="rgba(255,255,255,.12)"/>
+  ${[100, 280, 460].map((y, i) => `<path d="M40 ${y - 66} h140 v-14 a10 10 0 0 0 -10 -10 h-120 a10 10 0 0 0 -10 10z" fill="#0c1116"/><circle cx="110" cy="${y}" r="64" fill="#0b0f13"/><circle class="lamp l${i}" cx="110" cy="${y}" r="56" fill="url(#off)"/>`).join("")}
+  <circle class="halo" cx="110" cy="100" r="70" fill="#ff5a4e" opacity="0" filter="url(#lampglow)"/></svg>`;
+
+// ---------- timeline plumbing ----------
+let live = [];
+const T = () => { const t = gsap.timeline({ paused: true }); live.push(t); return t; };
+const A = (...a) => { const t = gsap.to(...a); live.push(t); return t; };
+const at = (tl, time, fn) => tl.call(fn, null, time);
+const q = s => scene.querySelector(s), qa = s => [...scene.querySelectorAll(s)];
+const money = n => "DKK " + Math.round(n).toLocaleString("en-US");
+function typeText(tl, el, text, start, dur) { const o = { n: 0 }; tl.to(o, { n: text.length, duration: dur, ease: "none", onUpdate: () => { el.textContent = text.slice(0, Math.round(o.n)); } }, start); }
+function count(tl, el, from, to, start, dur, fmt = money) { const o = { v: from }; el.textContent = fmt(from); tl.to(o, { v: to, duration: dur, ease: "power3.inOut", onUpdate: () => { el.textContent = fmt(o.v); } }, start); }
+
+// ---------- scenes ----------
+// build() fills the scene and returns one beat per narration line; each beat returns a paused timeline
+const SCENES = [
+  { n: "01", t: "The problem",
+    lines: ["Every day, traffic signal faults along the light rail are reported, repaired and invoiced.",
+            "Today it all arrives by email. Reports, invoices and photos are checked by hand, and typed into a spreadsheet.",
+            "Double billing, warranty claims and response times depend on someone remembering to check."],
+    build() {
+      const subj = [["Service report", "SR-1162"], ["Invoice", "INV-26-0412.pdf"], ["Photos (4)", "IMG_2291.jpg"], ["RE: Fault at crossing", "Thread · 6"], ["Pro forma invoice", "PF-1187.pdf"], ["Service report", "SR-1190"],
+        ["Photos (2)", "IMG_2304.jpg"], ["FW: Damaged pole", "Thread · 3"], ["Invoice", "INV-26-0431.pdf"], ["Inspection report", "IR-0988"], ["RE: RE: Missing photos", "Thread · 9"], ["Service report", "SR-1193"], ["Pro forma invoice", "PF-1198.pdf"], ["Photos (5)", "IMG_2340.jpg"]];
+      const r = gsap.utils.random, rs = gsap.utils.random;
+      scene.innerHTML = subj.map(([a, b], i) => `<div class="mail" style="left:${80 + (i % 4) * 190 + rs(-30, 30)}px;top:${150 + Math.floor(i / 4) * 150 + rs(-25, 25)}px"><div class="t">${a}</div><div class="s">${b}</div><div class="bar" style="width:${r(60, 95)}%"></div><div class="bar" style="width:${r(40, 80)}%"></div></div>`).join("") +
+        `<div class="sheet" style="left:930px;top:220px;width:590px"><div class="r hd"><span>Case</span><span>Amount</span><span>Authority</span><span>Type</span></div>
+         ${[["SR-1121", "4,215.00", "Municipality", "Repair"], ["SR-1162", "1,390.00", "Municipality", "Repair"], ["SR-1187", "18,402.50", "Road dir.", "Damage"], ["SR-1190", "?", "", ""], ["", "", "", ""]].map(rw => `<div class="r">${rw.map(c => `<span><span class="cell">${c}</span></span>`).join("")}</div>`).join("")}</div>` +
+        [["Double billing?", 840, 120], ["Under warranty?", 1180, 655], ["Response time?", 760, 700]].map(([t, x, y]) => `<div class="tag" style="left:${x}px;top:${y}px">${t}</div>`).join("");
+      const mails = qa(".mail"), sheet = q(".sheet"), cells = qa(".sheet .cell"), tags = qa(".tag");
+      gsap.set(mails, { opacity: 0 }); gsap.set(sheet, { opacity: 0, x: 160 }); gsap.set(tags, { opacity: 0, scale: .6 });
+      gsap.set(cells, { clipPath: "inset(0 100% 0 0)" });
+      A(cam, { scale: 1.06, duration: 26, ease: "none" });
+      return [
+        () => { const tl = T(); at(tl, .1, () => sfx("whoosh"));
+          tl.fromTo(mails, { opacity: 0, x: () => r(-900, -400), y: () => r(-300, 300), rotation: () => r(-40, 40) }, { opacity: 1, x: 0, y: 0, rotation: () => r(-9, 9), duration: 1.3, ease: "expo.out", stagger: .14 }, 0);
+          mails.forEach((m, i) => at(tl, .2 + i * .14, () => i % 3 === 0 && sfx("tick")));
+          return tl; },
+        () => { const tl = T(); at(tl, 0, () => sfx("whoosh"));
+          tl.to(mails, { opacity: .32, filter: "blur(1.5px)", duration: 1 }, 0).to(sheet, { opacity: 1, x: 0, duration: 1.2, ease: "power4.out" }, .1)
+            .to(cells, { clipPath: "inset(0 0% 0 0)", duration: .35, ease: "none", stagger: .09 }, .8);
+          cells.forEach((c, i) => at(tl, .8 + i * .09, () => c.textContent && sfx("tick")));
+          return tl; },
+        () => { const tl = T(); tags.forEach((t, i) => at(tl, .2 + i * .45, () => sfx("alert")));
+          tl.to(tags, { opacity: 1, scale: 1, duration: .7, ease: "back.out(2)", stagger: .45 }, .2)
+            .to(stage, { x: 4, duration: .05, repeat: 7, yoyo: true, ease: "none" }, 1.4).set(stage, { x: 0 })
+            .to(tags, { boxShadow: "0 0 70px rgba(255,90,78,.55)", duration: .8, yoyo: true, repeat: 2 }, 1.6);
+          return tl; },
+      ];
+    } },
+  { n: "02", t: "Signal Service",
+    lines: ["Signal Service brings every step into one system. From the moment an issue is reported, to payment."],
+    build() {
+      scene.innerHTML = trackSvg() + `<div style="position:absolute;left:0;right:0;top:300px;text-align:center"><div class="eyebrow" id="t-ey">Traffic signals · Light rail ring 3</div>
+        <div class="h-xl" id="t-h" style="margin-top:26px"></div><div class="h-m" id="t-s" style="margin-top:30px;color:var(--fg-2);font-weight:500">From report to payment. One system.</div></div>`;
+      const svg = q(".track"), d = placeDots(svg), arc = q(".arc"), ag = q(".arc-glow");
+      q("#t-h").innerHTML = "Signal Service".split("").map(ch => `<span style="display:inline-block">${ch === " " ? "&nbsp;" : ch}</span>`).join("");
+      drawIn(arc, d.len); drawIn(ag, d.len); gsap.set(d.dots, { scale: 0, transformOrigin: "center", transformBox: "fill-box" });
+      gsap.set(["#t-ey", "#t-s"], { opacity: 0, y: 24 }); gsap.set("#t-h span", { opacity: 0, yPercent: 80, rotateX: -70 });
+      return [() => { const tl = T(); at(tl, 0, () => sfx("rise")); at(tl, 1.7, () => sfx("hit"));
+        tl.to([arc, ag], { strokeDashoffset: 0, duration: 2.4, ease: "power2.inOut" }, 0)
+          .to(d.dots, { scale: 1, duration: .4, ease: "back.out(3)", stagger: .025 }, .5)
+          .to("#t-ey", { opacity: 1, y: 0, duration: .9, ease: "power3.out" }, 1.3)
+          .to("#t-h span", { opacity: 1, yPercent: 0, rotateX: 0, duration: 1.1, ease: "expo.out", stagger: .045 }, 1.6)
+          .to("#t-s", { opacity: 1, y: 0, duration: 1, ease: "power3.out" }, 2.5)
+          .fromTo(cam, { scale: 1.08 }, { scale: 1, duration: 4.5, ease: "power2.out" }, 0);
+        return tl; }];
+    } },
+  { n: "03", t: "An issue is reported",
+    lines: ["When an issue is reported, the system stamps the time itself. Nobody can change it later.",
+            "The fault is classified against the contract, and the response clock starts."],
+    build() {
+      const ring = `<svg class="clockring" viewBox="0 0 220 220" width="220" height="220" style="position:absolute;left:1210px;top:560px"><circle cx="110" cy="110" r="96" stroke="rgba(255,255,255,.1)" stroke-width="8"/><circle id="ring" cx="110" cy="110" r="96" stroke="var(--go)" stroke-width="8" stroke-linecap="round" transform="rotate(-90 110 110)"/></svg>`;
+      scene.innerHTML = `<div id="map" style="position:absolute;inset:0;transform-origin:0 0">${trackSvg()}</div>
+        <div class="glass fcard" id="rep" style="left:900px;top:140px"><div class="pane-h"><span class="badge stop">Issue reported</span><span class="mono" style="color:var(--fg-2);font-size:18px">ID 0041</span></div>
+          <div style="padding:26px 30px 10px"><div class="h-m">Red signal light out</div><div style="color:var(--fg-2);font-size:21px;margin-top:8px">Pedestrian crossing · Junction 24</div></div>
+          <div class="row" style="grid-template-columns:1fr auto auto"><span class="k">Reported</span><span class="v mono" id="stampt" style="font-size:30px;color:#fff">07:52:14</span><span class="badge info" id="sys">System time ${lockSvg}</span></div></div>
+        <div class="glass" id="cls" style="left:900px;top:560px;width:280px;padding:26px 28px;display:grid;gap:10px"><span class="eyebrow">Class 3</span><span class="h-m" style="font-size:30px">Respond within 1 working day</span></div>
+        ${ring}<div class="mono" id="cd" style="position:absolute;left:1210px;top:648px;width:220px;text-align:center;font-size:30px">23:59:59</div>
+        <div class="mono" style="position:absolute;left:1210px;top:690px;width:220px;text-align:center;font-size:14px;letter-spacing:.16em;color:var(--fg-2)" id="cdl">TIME LEFT</div>`;
+      const svg = q(".track"), d = placeDots(svg), target = d.dots[23], pt = d.pts[23];
+      d.dots.forEach(c => c.setAttribute("opacity", .55));
+      const rp = q("#rep"), cls = q("#cls"), ringEl = q("#ring"), cd = q("#cd"), cdl = q("#cdl");
+      const C = 2 * Math.PI * 96; drawIn(ringEl, C);
+      for (let i = 0; i < 3; i++) { const r = document.createElement("div"); r.className = "ripple"; r.style.left = pt.x + "px"; r.style.top = pt.y + "px"; q("#map").appendChild(r); }
+      const rip = qa(".ripple"); gsap.set(rip, { opacity: 0 });
+      gsap.set([rp, cls], { opacity: 0, y: 40 }); gsap.set([cd, cdl, ".clockring"], { opacity: 0 }); gsap.set(q("#sys"), { opacity: 0, x: 20 });
+      return [
+        () => { const tl = T(); const z = 2.1;
+          tl.to("#map", { scale: z, x: 520 - pt.x * z, y: 470 - pt.y * z, duration: 2.2, ease: "power3.inOut" }, 0)
+            .to(target, { attr: { r: 9, fill: "#ff5a4e" }, duration: .4 }, 1.2)
+            .to(rip, { opacity: 1, duration: .01, stagger: .5 }, 1.3)
+            .fromTo(rip, { scale: .4 }, { scale: 5, opacity: 0, duration: 1.8, ease: "power2.out", stagger: .5 }, 1.3)
+            .to(rp, { opacity: 1, y: 0, duration: 1, ease: "expo.out" }, 1.5)
+            .fromTo("#stampt", { scale: 1.8, opacity: 0 }, { scale: 1, opacity: 1, duration: .45, ease: "back.out(2.5)" }, 2.4)
+            .to("#sys", { opacity: 1, x: 0, duration: .6, ease: "power3.out" }, 2.8);
+          at(tl, 1.25, () => sfx("alert")); at(tl, 2.4, () => sfx("stamp")); at(tl, 2.9, () => sfx("lock"));
+          tl.fromTo(".shackle", { y: -5 }, { y: 0, duration: .25, ease: "power2.in" }, 2.9);
+          return tl; },
+        () => { const tl = T(); at(tl, 0, () => sfx("blip"));
+          tl.to(cls, { opacity: 1, y: 0, duration: .9, ease: "expo.out" }, 0).to([".clockring", cd, cdl], { opacity: 1, duration: .6 }, .4)
+            .to(ringEl, { strokeDashoffset: C * .04, duration: 1.6, ease: "power3.out" }, .5);
+          const o = { s: 86399 }; tl.to(o, { s: 86393, duration: 6, ease: "none", onUpdate: () => { const s = Math.ceil(o.s); cd.textContent = [s / 3600, (s % 3600) / 60, s % 60].map(x => String(Math.floor(x)).padStart(2, "0")).join(":"); } }, .6);
+          for (let i = 1; i <= 6; i++) at(tl, .6 + i, () => sfx("tick"));
+          return tl; },
+      ];
+    } },
+  { n: "04", t: "The contractor takes over",
+    lines: ["The contractor sees it instantly, and the moment they open it is logged.",
+            "A case is created from the report. Location, time and reporter carry over, and they're locked."],
+    build() {
+      const rows = [["0042", "Signal head rotated", "Opened 21:52", "go"], ["0040", "Radar losing trains", "Case created", "info"]];
+      scene.innerHTML = `<div class="glass" id="inb" style="left:110px;top:170px;width:660px"><div class="pane-h"><span class="h-m" style="font-size:28px">Contractor inbox</span><span class="eyebrow">Live</span></div>
+          <div id="newrow" class="row" style="grid-template-columns:90px 1fr auto;background:rgba(91,184,255,.1)"><span class="mono" style="color:var(--fg-2)">0041</span><span style="font-weight:600">Red signal light out</span><span><span class="badge stop" id="nb">New</span><span class="badge go" id="ob" style="display:none">Opened 08:05</span></span></div>
+          ${rows.map(([a, b, c, k]) => `<div class="row" style="grid-template-columns:90px 1fr auto;color:var(--fg-2)"><span class="mono">${a}</span><span>${b}</span><span class="badge ${k}">${c}</span></div>`).join("")}</div>
+        <div class="glass" id="case" style="left:880px;top:130px;width:610px"><div class="pane-h"><span class="h-m" style="font-size:30px">Case 1210</span><span class="badge wait" id="ip">In progress</span></div>
+          ${[["Location", "Junction 24 · crossing"], ["Reported", "07:52:14"], ["Reporter", "Road authority"], ["Reference", "Report 0041"]].map(([k, v]) => `<div class="row field"><span class="k">${k}</span><span class="v">${v}</span>${lockSvg}</div>`).join("")}</div>`;
+      const nr = q("#newrow"), cs = q("#case"), fields = qa(".field"), locks = qa("#case .lockic");
+      gsap.set(nr, { opacity: 0, y: -40 }); gsap.set(cs, { opacity: 0, x: 80 }); gsap.set(fields, { opacity: 0, x: 30 }); gsap.set(locks, { opacity: 0, scale: .5 }); gsap.set("#ip", { opacity: 0 });
+      gsap.set(q("#inb"), { opacity: 0, y: 30 });
+      return [
+        () => { const tl = T(); at(tl, .5, () => sfx("whoosh")); at(tl, 2.2, () => sfx("blip"));
+          tl.to("#inb", { opacity: 1, y: 0, duration: .9, ease: "expo.out" }, 0).to(nr, { opacity: 1, y: 0, duration: .9, ease: "expo.out" }, .5)
+            .fromTo(nr, { boxShadow: "inset 0 0 0 1px rgba(91,184,255,0)" }, { boxShadow: "inset 0 0 0 2px rgba(91,184,255,.9)", duration: .4, yoyo: true, repeat: 3 }, 1)
+            .to("#nb", { opacity: 0, scale: .6, duration: .25 }, 2.1).set("#nb", { display: "none" }).set("#ob", { display: "inline-flex" })
+            .fromTo("#ob", { opacity: 0, scale: .6 }, { opacity: 1, scale: 1, duration: .5, ease: "back.out(2.5)" }, 2.2);
+          return tl; },
+        () => { const tl = T(); at(tl, 0, () => sfx("whoosh"));
+          const ghost = nr.cloneNode(true); ghost.style.cssText += ";position:absolute;width:660px;left:110px;top:" + (nr.offsetTop + 170) + "px;background:rgba(91,184,255,.25);border-radius:14px;z-index:5"; scene.appendChild(ghost);
+          tl.to(ghost, { left: 880, top: 160, width: 610, opacity: 0, duration: 1, ease: "power3.inOut" }, 0)
+            .to(cs, { opacity: 1, x: 0, duration: 1.1, ease: "expo.out" }, .5)
+            .to(fields, { opacity: 1, x: 0, duration: .6, ease: "power3.out", stagger: .22 }, .9)
+            .to(locks, { opacity: 1, scale: 1, duration: .35, ease: "back.out(3)", stagger: .3 }, 2.2);
+          locks.forEach((l, i) => { at(tl, 2.25 + i * .3, () => sfx("lock")); tl.fromTo(l.querySelector(".shackle"), { y: -6 }, { y: 0, duration: .22, ease: "power2.in" }, 2.3 + i * .3); });
+          tl.to("#ip", { opacity: 1, duration: .5 }, 3.5);
+          return tl; },
+      ];
+    } },
+  { n: "05", t: "Work, with evidence",
+    lines: ["On site, the fault is fixed and documented, line by line.",
+            "Every item comes straight from the contract price list, with the evidence it requires attached.",
+            "Replaced parts go into the asset register, building a history for every junction."],
+    build() {
+      scene.innerHTML = `<div class="head-wrap" id="head" style="left:170px;top:110px">${signalHead}</div>
+        <div class="eyebrow" id="hl" style="position:absolute;left:120px;top:700px;width:320px;text-align:center">Red LED unit · replaced</div>
+        <div class="glass" id="inv" style="left:620px;top:110px;width:860px"><div class="pane-h"><span class="h-m" style="font-size:28px">Invoice · Case 1210</span><span class="eyebrow">Contract prices</span></div>
+          <div class="row il" style="grid-template-columns:150px 1fr auto"><span class="mono" style="color:var(--fg-3)">x.5.1.2</span><span>Electrician · 1 hour</span><span class="v">DKK 695</span></div>
+          <div class="row il" id="ledrow" style="grid-template-columns:150px 1fr auto;min-height:130px"><span class="mono" style="color:var(--fg-3)">x.5.3.34</span><span>LED signal unit<br><span class="badge go" id="ev" style="margin-top:12px">Evidence attached</span></span><span class="v">DKK 1,150</span></div>
+          <div class="row il" style="grid-template-columns:1fr auto;border-top:1px solid rgba(255,255,255,.12)"><span class="k">Total</span><span class="v" id="tot" style="font-size:30px;color:#fff">DKK 0</span></div></div>
+        <div class="thumb" id="ph1" style="left:120px;top:760px"></div><div class="thumb" id="ph2" style="left:290px;top:760px"></div>
+        <div id="hist" style="position:absolute;left:620px;top:640px;width:860px"><div class="eyebrow">Asset history · Junction 24</div>
+          <svg width="860" height="150" viewBox="0 0 860 150" style="margin-top:16px;overflow:visible"><line id="hl0" x1="0" y1="60" x2="860" y2="60" stroke="rgba(255,255,255,.25)" stroke-width="2"/>
+          ${[[60, "2024", "#5bb8ff", "Installed"], [300, "2025", "#ffb547", "Push button"], [520, "2026", "#5bb8ff", "Inspection"], [800, "Today", "#3ddc97", "Red LED"]].map(([x, y, c, l], i) => `<g class="ev${i === 3 ? " now" : ""}"><circle cx="${x}" cy="60" r="${i === 3 ? 12 : 9}" fill="${c}"/><text x="${x}" y="30" fill="#9fb0c0" font-family="JetBrains Mono" font-size="16" text-anchor="middle">${y}</text><text x="${x}" y="100" fill="#eef3f8" font-family="Instrument Sans" font-size="19" text-anchor="middle">${l}</text></g>`).join("")}</svg></div>`;
+      const lamps = qa(".lamp"), halo = q(".halo"), lines = qa(".il"), hl0 = q("#hl0"), evs = qa(".ev");
+      gsap.set("#head", { opacity: 0, y: 40 }); gsap.set("#hl", { opacity: 0 }); gsap.set("#inv", { opacity: 0, x: 60 }); gsap.set(lines, { opacity: 0, y: 20 }); gsap.set("#ev", { opacity: 0, scale: .6 });
+      gsap.set(["#ph1", "#ph2"], { opacity: 0 }); drawIn(hl0, 860); gsap.set(evs, { opacity: 0, y: 12 }); gsap.set("#hist .eyebrow", { opacity: 0 });
+      return [
+        () => { const tl = T();
+          tl.to("#head", { opacity: 1, y: 0, duration: 1, ease: "expo.out" }, 0);
+          [.9, 1.05, 1.25, 1.32, 1.6].forEach((t, i) => tl.set(lamps[0], { attr: { fill: i % 2 ? "url(#off)" : "url(#rOn)" } }, t).set(halo, { opacity: i % 2 ? 0 : .5 }, t));
+          tl.set(lamps[0], { attr: { fill: "url(#rOn)" } }, 2).to(halo, { opacity: .9, duration: .5 }, 2).to("#hl", { opacity: 1, duration: .6 }, 2.2);
+          at(tl, 2, () => sfx("hit"));
+          return tl; },
+        () => { const tl = T(); at(tl, 0, () => sfx("whoosh"));
+          tl.to("#inv", { opacity: 1, x: 0, duration: 1, ease: "expo.out" }, 0).to(lines, { opacity: 1, y: 0, duration: .6, ease: "power3.out", stagger: .25 }, .4);
+          count(tl, q("#tot"), 0, 1845, 1.1, 1.2);
+          const led = q("#ledrow"), inv = q("#inv"); const tx = inv.offsetLeft + 470, ty = inv.offsetTop + led.offsetTop + 14;
+          tl.set(["#ph1", "#ph2"], { opacity: 1 }, 1.5).to("#ph1", { left: tx, top: ty, width: 120, height: 84, rotation: -4, duration: 1, ease: "power3.inOut" }, 1.5)
+            .to("#ph2", { left: tx + 70, top: ty + 6, width: 120, height: 84, rotation: 5, duration: 1, ease: "power3.inOut" }, 1.7)
+            .to("#ev", { opacity: 1, scale: 1, duration: .5, ease: "back.out(2.5)" }, 2.7);
+          at(tl, 2.5, () => sfx("lock")); at(tl, 2.7, () => sfx("blip"));
+          return tl; },
+        () => { const tl = T(); at(tl, 1.6, () => sfx("chime"));
+          tl.to("#hist .eyebrow", { opacity: 1, duration: .5 }, 0).to(hl0, { strokeDashoffset: 0, duration: 1.4, ease: "power2.inOut" }, .1)
+            .to(evs, { opacity: 1, y: 0, duration: .5, ease: "back.out(2)", stagger: .35 }, .4)
+            .fromTo(".ev.now circle", { attr: { r: 12 } }, { attr: { r: 18 }, duration: .5, yoyo: true, repeat: 3, ease: "sine.inOut" }, 1.7);
+          return tl; },
+      ];
+    } },
+  { n: "06", t: "Automatic checks",
+    lines: ["When the case is submitted, it locks, and the checks run automatically.",
+            "Prices match the contract. No double billing. Response time met.",
+            "And one part is still under warranty. The system flags it before anyone pays."],
+    build() {
+      scene.innerHTML = `<div class="glass" id="inv2" style="left:130px;top:150px;width:700px;overflow:hidden"><div class="pane-h"><span class="h-m" style="font-size:28px">Case 1210</span><span class="badge wait" id="lk">${lockSvg} Locked</span></div>
+          <div class="row" style="grid-template-columns:140px 1fr auto"><span class="mono" style="color:var(--fg-3)">x.5.1.2</span><span>Electrician · 1 hour</span><span class="v">DKK 695</span></div>
+          <div class="row" id="led2" style="grid-template-columns:140px 1fr auto"><span class="mono" style="color:var(--fg-3)">x.5.3.34</span><span>LED signal unit</span><span class="v">DKK 1,150</span></div>
+          <div class="row" style="grid-template-columns:1fr auto"><span class="k">Total</span><span class="v" style="font-size:28px">DKK 1,845</span></div><div class="beam" id="beam" style="top:-140px"></div></div>
+        <div class="glass" id="chks" style="left:920px;top:150px;width:560px"><div class="pane-h"><span class="h-m" style="font-size:28px">Automatic checks</span></div>
+          <div class="chk">${checkSvg("var(--go)")}<span>Prices match the contract</span></div><div class="chk">${checkSvg("var(--go)")}<span>No double billing</span></div>
+          <div class="chk">${checkSvg("var(--go)")}<span>Response time met · 1 h 18 min</span></div><div class="chk" id="warn">${warnSvg}<span>Part under warranty until 2034</span></div></div>`;
+      const ck = qa(".chk"), ticks = qa(".chk .tick"), fills = qa(".chk .fill");
+      ticks.forEach(t => drawIn(t, 40));
+      gsap.set("#inv2", { opacity: 0, y: 40 }); gsap.set("#chks", { opacity: 0, x: 60 }); gsap.set("#lk", { opacity: 0, scale: .7 });
+      return [
+        () => { const tl = T(); at(tl, .8, () => sfx("lock")); at(tl, 1.3, () => sfx("rise"));
+          tl.to("#inv2", { opacity: 1, y: 0, duration: 1, ease: "expo.out" }, 0).to("#lk", { opacity: 1, scale: 1, duration: .5, ease: "back.out(2.5)" }, .8)
+            .fromTo("#lk .shackle", { y: -6 }, { y: 0, duration: .25 }, .85)
+            .to("#beam", { top: 480, duration: 1.6, ease: "power1.inOut", repeat: 1 }, 1.3).set("#beam", { opacity: 0 })
+            .to("#chks", { opacity: 1, x: 0, duration: 1, ease: "expo.out" }, 1.6);
+          return tl; },
+        () => { const tl = T();
+          [0, 1, 2].forEach(i => { const t = .3 + i * 1.1; at(tl, t, () => sfx("blip"));
+            tl.to(fills[i], { opacity: 1, duration: .25 }, t).to(ticks[i], { strokeDashoffset: 0, duration: .35, ease: "power2.out" }, t + .1).to(ck[i], { color: "#eef3f8", duration: .3 }, t); });
+          return tl; },
+        () => { const tl = T(); at(tl, .3, () => sfx("alert"));
+          tl.to(fills[3], { opacity: 1, duration: .25 }, .3).to(ticks[3], { strokeDashoffset: 0, duration: .35 }, .4).to(ck[3], { color: "#ffb547", duration: .3 }, .3)
+            .to("#warn", { backgroundColor: "rgba(255,181,71,.1)", duration: .4 }, .3)
+            .to("#led2", { boxShadow: "inset 0 0 0 2px rgba(255,181,71,.95), 0 0 40px rgba(255,181,71,.25)", backgroundColor: "rgba(255,181,71,.08)", duration: .5, yoyo: true, repeat: 3 }, .6)
+            .set("#led2", { boxShadow: "inset 0 0 0 2px rgba(255,181,71,.95)", backgroundColor: "rgba(255,181,71,.08)" });
+          return tl; },
+      ];
+    } },
+  { n: "07", t: "The decision",
+    lines: ["The reviewer sees everything on one screen, rejects the warranty item, and approves the rest.",
+            "Every decision needs a reason. And it can always be undone."],
+    build() {
+      scene.innerHTML = `<div class="glass" id="dec" style="left:260px;top:120px;width:1080px"><div class="pane-h"><span class="h-m" style="font-size:30px">Review · Case 1210</span><span class="eyebrow">Reviewer</span></div>
+          <div class="row" style="grid-template-columns:140px 1fr auto"><span class="mono" style="color:var(--fg-3)">x.5.1.2</span><span>Electrician · 1 hour</span><span class="v">DKK 695</span></div>
+          <div class="row" id="led3" style="grid-template-columns:140px 1fr auto"><span class="mono" style="color:var(--fg-3)">x.5.3.34</span><span>LED signal unit</span><span class="v">DKK 1,150</span><i class="strike" id="strike"></i></div>
+          <div class="row" style="grid-template-columns:1fr auto;padding-block:26px"><span class="k" style="font-size:24px">Approved</span><span class="v" id="appr" style="font-size:44px;color:#fff;font-family:var(--display);font-stretch:115%;font-weight:800">DKK 1,845</span></div></div>
+        <div class="bubble" id="bub" style="left:700px;top:462px;width:560px;border-radius:4px 16px 16px 16px"></div>
+        <div class="btn-ok" id="ok" style="left:660px;top:572px"><svg width="26" height="26" viewBox="0 0 26 26"><path d="M5 13.5l5 5 11-12" fill="none" stroke="#062217" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/></svg>Approve DKK 695</div>
+        ${Array.from({ length: 8 }, (_, i) => `<div class="burst" style="left:${800 - 9}px;top:${606 - 9}px"></div>`).join("")}
+        <div class="pill" id="p1" style="left:400px;top:690px">Reason required</div><div class="pill" id="p2" style="left:680px;top:690px">Undo anytime</div><div class="pill" id="p3" style="left:920px;top:690px">Logged in audit trail</div>`;
+      gsap.set("#dec", { opacity: 0, y: 40 }); gsap.set("#strike", { scaleX: 0 }); gsap.set("#bub", { opacity: 0, y: 10 }); gsap.set("#ok", { opacity: 0, y: 20 }); gsap.set(".burst", { opacity: 0 }); gsap.set(["#p1", "#p2", "#p3"], { opacity: 0, y: 20 });
+      return [
+        () => { const tl = T(); at(tl, 1.3, () => sfx("whoosh"));
+          tl.to("#dec", { opacity: 1, y: 0, duration: 1, ease: "expo.out" }, 0).to("#strike", { scaleX: 1, duration: .6, ease: "power3.inOut" }, 1.2)
+            .to("#led3 > span", { opacity: .4, duration: .4 }, 1.4).to("#bub", { opacity: 1, y: 0, duration: .5, ease: "back.out(2)" }, 1.8);
+          typeText(tl, q("#bub"), "Under warranty until 2034. Supply at no charge.", 2, 1.6);
+          count(tl, q("#appr"), 1845, 695, 2.1, 1.4);
+          tl.to("#appr", { color: "#3ddc97", duration: .4 }, 3.3).to("#ok", { opacity: 1, y: 0, duration: .6, ease: "expo.out" }, 3.4)
+            .to("#ok", { scale: .93, duration: .12, yoyo: true, repeat: 1 }, 4.4).to(".burst", { opacity: 1, duration: .01 }, 4.5)
+            .to(".burst", { x: i => Math.cos(i / 8 * Math.PI * 2) * 210, y: i => Math.sin(i / 8 * Math.PI * 2) * 120, scale: 1.6, opacity: 0, duration: 1, ease: "expo.out" }, 4.5);
+          at(tl, 4.45, () => sfx("chime"));
+          return tl; },
+        () => { const tl = T(); ["#p1", "#p2", "#p3"].forEach((p, i) => at(tl, .2 + i * .45, () => sfx("blip")));
+          tl.to(["#p1", "#p2", "#p3"], { opacity: 1, y: 0, duration: .6, ease: "back.out(2)", stagger: .45 }, .2);
+          return tl; },
+      ];
+    } },
+  { n: "08", t: "Finance and road authorities",
+    lines: ["Approved amounts go to the finance sheet in one click. No retyping.",
+            "Road authorities see their approved cases, and nothing they shouldn't."],
+    build() {
+      scene.innerHTML = `<div class="sheet" id="fin" style="left:120px;top:200px;width:760px"><div class="r hd"><span>Case</span><span>Approved</span><span>Authority</span><span>Type</span></div>
+          ${[["1162", "1,390.00", "Municipality", "Repair"], ["1187", "18,402.50", "Road dir.", "Damage"], ["1193", "1,390.00", "Municipality", "Repair"]].map(r => `<div class="r">${r.map(c => `<span>${c}</span>`).join("")}</div>`).join("")}
+          <div class="r" id="slot"><span>&nbsp;</span><span></span><span></span><span></span></div></div>
+        <div class="sheet" id="fly" style="left:420px;top:90px;width:760px;box-shadow:0 0 0 3px #3ddc97,0 30px 80px rgba(61,220,151,.35)"><div class="r"><span>1210</span><span>695.00</span><span>Municipality</span><span>Repair</span></div></div>
+        <div class="glass" id="auth" style="left:980px;top:170px;width:500px"><div class="pane-h"><span class="h-m" style="font-size:28px">Road authority view</span></div>
+          <div class="row" style="grid-template-columns:1fr auto"><span>Case and documentation</span><span class="badge go">Visible</span></div>
+          <div class="row" style="grid-template-columns:1fr auto"><span>Approved amount · DKK 695</span><span class="badge go">Visible</span></div>
+          <div class="row" style="grid-template-columns:1fr auto"><span class="redact" style="width:200px"></span><span class="badge stop">Hidden</span></div>
+          <div class="row" style="grid-template-columns:1fr auto"><span class="redact" style="width:260px"></span><span class="badge stop">Hidden</span></div></div>`;
+      const fin = q("#fin"), slot = q("#slot"), fly = q("#fly");
+      gsap.set(fin, { opacity: 0, y: 30 }); gsap.set(fly, { opacity: 0, scale: .9 }); gsap.set("#auth", { opacity: 0, x: 60 }); gsap.set(".redact", { scaleX: 0 }); gsap.set("#auth .row", { opacity: 0 });
+      return [
+        () => { const tl = T(); at(tl, 1, () => sfx("whoosh")); at(tl, 2.1, () => sfx("lock"));
+          tl.to(fin, { opacity: 1, y: 0, duration: 1, ease: "expo.out" }, 0).to(fly, { opacity: 1, scale: 1, duration: .7, ease: "back.out(1.6)" }, .5)
+            .to(fly, { left: 120, top: () => 200 + slot.offsetTop, duration: 1.1, ease: "power3.inOut" }, 1.1)
+            .to(fly, { boxShadow: "0 0 0 0px #3ddc97, 0 0 0 rgba(0,0,0,0)", duration: 1.2 }, 2.3);
+          return tl; },
+        () => { const tl = T(); at(tl, 0, () => sfx("whoosh"));
+          tl.to("#auth", { opacity: 1, x: 0, duration: 1, ease: "expo.out" }, 0).to("#auth .row", { opacity: 1, duration: .4, stagger: .25 }, .4)
+            .to(".redact", { scaleX: 1, duration: .6, ease: "power3.inOut", stagger: .3 }, 1.2);
+          at(tl, 1.3, () => sfx("tick")); at(tl, 1.6, () => sfx("tick"));
+          return tl; },
+      ];
+    } },
+  { n: "09", t: "What it delivers",
+    lines: ["For management: one source of truth, every invoice checked against the contract, warranty money recovered, and response times you can prove.",
+            "For IT: role-based access, two-factor login, and an audit trail that can't be changed."],
+    build() {
+      const tiles = [["01", "One source of truth", "Reports, cases, invoices and evidence in one place"], ["02", "Every invoice checked", "Against contract prices, automatically"], ["03", "Warranty recovered", "Parts under warranty are never paid twice"], ["04", "Response time proven", "Measured from a time nobody can edit"]];
+      scene.innerHTML = tiles.map(([n, k, s], i) => `<div class="glass tile" style="left:${110 + i * 352}px;top:150px"><span class="num" style="color:${["#5bb8ff", "#3ddc97", "#ffb547", "#eef3f8"][i]}">${n}</span><div style="display:grid;gap:12px"><span class="k">${k}</span><span class="s">${s}</span></div></div>`).join("") +
+        [["Role-based access", `<path d="M20 4l14 6v9c0 9-6 15-14 18C12 34 6 28 6 19v-9z" fill="none" stroke="#5bb8ff" stroke-width="3"/>`], ["Two-factor login", `<rect x="10" y="4" width="20" height="32" rx="4" fill="none" stroke="#3ddc97" stroke-width="3"/><circle cx="20" cy="30" r="2" fill="#3ddc97"/>`], ["Tamper-proof audit trail", `<path d="M8 8h24M8 16h24M8 24h16M8 32h10" stroke="#ffb547" stroke-width="3" stroke-linecap="round"/>`]]
+          .map(([l, ic], i) => `<div class="glass itbadge" style="left:${110 + i * 470}px;top:560px;width:440px"><svg viewBox="0 0 40 40">${ic}</svg>${l}</div>`).join("") +
+        `<div class="eyebrow" id="ml" style="position:absolute;left:110px;top:110px">For management</div><div class="eyebrow" id="il" style="position:absolute;left:110px;top:520px">For IT</div>`;
+      gsap.set(".tile", { opacity: 0, y: 60 }); gsap.set(".itbadge", { opacity: 0, y: 40 }); gsap.set(["#ml", "#il"], { opacity: 0 });
+      return [
+        () => { const tl = T(); [0, 1, 2, 3].forEach(i => at(tl, .3 + i * .9, () => sfx("blip")));
+          tl.to("#ml", { opacity: 1, duration: .5 }, 0).to(".tile", { opacity: 1, y: 0, duration: 1, ease: "expo.out", stagger: .9 }, .3);
+          return tl; },
+        () => { const tl = T(); [0, 1, 2].forEach(i => at(tl, .3 + i * .7, () => sfx("lock")));
+          tl.to("#il", { opacity: 1, duration: .5 }, 0).to(".itbadge", { opacity: 1, y: 0, duration: .9, ease: "expo.out", stagger: .7 }, .3);
+          return tl; },
+      ];
+    } },
+  { n: "10", t: "Signal Service",
+    lines: ["From report to payment. One system. The prototype is ready to try today."],
+    build() {
+      scene.innerHTML = trackSvg() + `<div style="position:absolute;left:0;right:0;top:310px;text-align:center"><div class="h-l" id="e1">From report to payment.</div><div class="h-l" id="e2" style="color:var(--go);margin-top:10px">One system.</div>
+        <div style="margin-top:56px;display:grid;gap:14px;justify-items:center" id="e3"><span class="eyebrow">Prototype · example data</span><span class="url">claude.ai/artifact/TLTJXDm596SyyGg1ho23JC</span></div></div>`;
+      const svg = q(".track"), d = placeDots(svg); drawIn(q(".arc"), d.len); drawIn(q(".arc-glow"), d.len); gsap.set(d.dots, { scale: 0, transformOrigin: "center", transformBox: "fill-box" });
+      gsap.set(["#e1", "#e2", "#e3"], { opacity: 0, y: 30 });
+      return [() => { const tl = T(); at(tl, 0, () => sfx("rise")); at(tl, 1.6, () => sfx("hit"));
+        tl.to([".arc", ".arc-glow"], { strokeDashoffset: 0, duration: 2.2, ease: "power2.inOut" }, 0).to(d.dots, { scale: 1, duration: .3, ease: "back.out(3)", stagger: .02 }, .4)
+          .to("#e1", { opacity: 1, y: 0, duration: 1, ease: "expo.out" }, .9).to("#e2", { opacity: 1, y: 0, duration: 1, ease: "expo.out" }, 1.6).to("#e3", { opacity: 1, y: 0, duration: 1, ease: "power3.out" }, 2.6)
+          .fromTo(cam, { scale: 1.06 }, { scale: 1, duration: 5, ease: "power2.out" }, 0);
+        return tl; }];
+    } },
+];
+
+// ---------- narration ----------
+const synth = window.speechSynthesis;
+let voices = [], voice = null;
+function loadVoices() {
+  const sel = $("voice"), keep = voice?.name;
+  voices = synth ? synth.getVoices().filter(v => /^en(-|_|$)/i.test(v.lang)) : [];
+  const rank = v => (/natural|neural|online/i.test(v.name) ? 0 : 10) + (/andrew|brian|ava|emma|guy|jenny|aria|ryan|sonia|libby/i.test(v.name) ? 0 : 2) + (/google uk english male|google uk english female|daniel|samantha|karen|serena/i.test(v.name) ? 1 : 3) + (/en-gb/i.test(v.lang) ? 0 : .5);
+  voices.sort((a, b) => rank(a) - rank(b));
+  sel.innerHTML = voices.length ? voices.map((v, i) => `<option value="${i}">${v.name.replace(/[<>&]/g, "")}</option>`).join("") : `<option>No English voice found</option>`;
+  sel.disabled = !voices.length;
+  voice = voices.find(v => v.name === keep) || voices[0] || null;
+  if (voice) sel.value = String(voices.indexOf(voice));
+  const n = $("vnote");
+  n.className = voices.length ? "note" : "note warn";
+  n.textContent = !synth ? "This browser cannot read aloud. The film plays with captions."
+    : !voices.length ? "No English voice was found on this device, so the film plays with captions and music. Microsoft Edge has the most natural voices."
+    : /natural|neural|online/i.test(voice.name) ? "Narration uses a natural voice from your browser. For the best result, present from Microsoft Edge."
+    : "Narration uses a voice installed on this device. Microsoft Edge has much more natural voices (choose one marked Natural).";
+}
+if (synth) { loadVoices(); synth.addEventListener?.("voiceschanged", loadVoices); setTimeout(loadVoices, 700); } else loadVoices();
+const estimate = t => Math.max(2.4, t.split(/\s+/).length * .36 + .5);
+
+// ---------- player ----------
+let pos = { s: 0, l: 0 }, built = -1, beats = [], playing = false, tok = 0, pend = [];
+const cap = $("cap");
+function buildScene(i) {
+  live.forEach(t => t.kill()); live = []; pend.forEach(p => p.kill()); pend = [];
+  gsap.set(cam, { scale: 1, x: 0, y: 0 }); gsap.set(stage, { x: 0 });
+  scene.innerHTML = ""; beats = SCENES[i].build(); built = i;
+  $("chap-n").textContent = SCENES[i].n; $("chap-t").textContent = SCENES[i].t;
+}
+function caption(text) {
+  if (!text) { cap.innerHTML = ""; return; }
+  cap.innerHTML = text.split(" ").map(w => `<span>${w}&nbsp;</span>`).join("");
+  gsap.fromTo(cap.children, { opacity: 0, y: 8, filter: "blur(4px)" }, { opacity: 1, y: 0, filter: "blur(0px)", duration: .5, stagger: .025, ease: "power2.out" });
+}
+function say(text, done) {
+  const my = tok;
+  const fin = () => { if (my === tok) done(); };
+  if (!voiceOn || !synth || !voice) { pend.push(gsap.delayedCall(estimate(text), fin)); return; }
+  const u = new SpeechSynthesisUtterance(text); u.voice = voice; u.lang = voice.lang; u.rate = 1; u.pitch = 1;
+  let ended = false; const end = () => { if (ended) return; ended = true; duck(false); fin(); };
+  u.onstart = () => duck(true); u.onend = end; u.onerror = end;
+  pend.push(gsap.delayedCall(estimate(text) * 2.4 + 4, end));
+  synth.speak(u);
+}
+function playLine() {
+  tok++; const my = tok;
+  if (built !== pos.s) buildScene(pos.s);
+  const text = SCENES[pos.s].lines[pos.l];
+  const tl = beats[pos.l]?.();
+  caption(capOn ? text : ""); progress();
+  let a = !tl, b = false;
+  const both = () => { if (my !== tok) return; if (a && b) pend.push(gsap.delayedCall(.35, () => my === tok && advance())); };
+  if (tl) { tl.eventCallback("onComplete", () => { a = true; both(); }); tl.play(0); }
+  say(text, () => { b = true; both(); });
+}
+function advance() {
+  pos.l++;
+  if (pos.l >= SCENES[pos.s].lines.length) {
+    if (pos.s >= SCENES.length - 1) { pos.l--; finish(); return; }
+    // scene change: fade out, then build the next one
+    const my = tok;
+    gsap.to(scene, { opacity: 0, scale: .985, filter: "blur(6px)", duration: .55, ease: "power2.in", onComplete: () => {
+      if (my !== tok) return; pos.s++; pos.l = 0; buildScene(pos.s); gsap.fromTo(scene, { opacity: 0, scale: 1.015, filter: "blur(6px)" }, { opacity: 1, scale: 1, filter: "blur(0px)", duration: .7, ease: "power2.out" }); playLine(); } });
+    return;
+  }
+  playLine();
+}
+function finish() { playing = false; $("b-play").textContent = "Replay"; if (ac && musicOn) musicBus.gain.setTargetAtTime(0, ac.currentTime, 2.5); }
+function play() {
+  $("start").hidden = true; audio(); if (ac?.state === "suspended") ac.resume(); startMusic();
+  if (ac && musicOn) musicBus.gain.setTargetAtTime(.55, ac.currentTime, 1);
+  if ($("b-play").textContent === "Replay") { pos = { s: 0, l: 0 }; built = -1; }
+  if (playing) return;
+  if (gsap.globalTimeline.paused()) { gsap.globalTimeline.resume(); if (synth?.paused) synth.resume(); playing = true; $("b-play").textContent = "Pause"; return; }
+  playing = true; $("b-play").textContent = "Pause"; gsap.set(scene, { opacity: 1, scale: 1, filter: "none" }); playLine();
+}
+function pause() { if (!playing) return; playing = false; gsap.globalTimeline.pause(); synth?.pause(); ac?.suspend(); $("b-play").textContent = "Play"; }
+function jump(s) {
+  tok++; synth?.cancel(); gsap.globalTimeline.resume(); gsap.killTweensOf(scene);
+  pos = { s: Math.max(0, Math.min(SCENES.length - 1, s)), l: 0 }; built = -1;
+  gsap.set(scene, { opacity: 1, scale: 1, filter: "none" });
+  $("start").hidden = true;
+  if (!playing) { audio(); ac?.resume(); startMusic(); playing = true; $("b-play").textContent = "Pause"; }
+  playLine();
+}
+// chapter progress
+const est = SCENES.map(s => s.lines.reduce((t, l) => t + estimate(l) + 1.2, 0)), estTot = est.reduce((a, b) => a + b, 0);
+$("prog").innerHTML = SCENES.map((s, i) => `<button style="--w:${Math.round(est[i] / estTot * 1000)}" aria-label="Chapter ${s.n}: ${s.t}"><i><b></b></i></button>`).join("");
+const pb = [...document.querySelectorAll("#prog button")];
+pb.forEach((b, i) => b.addEventListener("click", () => jump(i)));
+let progTw = null;
+function progress() {
+  pb.forEach((b, i) => { if (i !== pos.s) b.querySelector("b").style.width = i < pos.s ? "100%" : "0%"; });
+  const el = pb[pos.s].querySelector("b"), n = SCENES[pos.s].lines.length;
+  progTw?.kill(); gsap.set(el, { width: `${pos.l / n * 100}%` });
+  progTw = gsap.to(el, { width: `${(pos.l + 1) / n * 100}%`, duration: estimate(SCENES[pos.s].lines[pos.l]) + 1, ease: "none" });
+}
+
+$("start").addEventListener("click", play);
+$("b-play").addEventListener("click", () => playing ? pause() : play());
+$("b-prev").addEventListener("click", () => jump(pos.s - 1));
+$("b-next").addEventListener("click", () => jump(pos.s + 1));
+const toggle = (id, on, a, b) => { const el = $(id); el.setAttribute("aria-pressed", String(on)); el.textContent = on ? a : b; };
+$("b-voice").addEventListener("click", () => { voiceOn = !voiceOn; toggle("b-voice", voiceOn, "Voice on", "Voice off"); if (!voiceOn) synth?.cancel(); if (playing) playLine(); });
+$("b-music").addEventListener("click", () => { musicOn = !musicOn; toggle("b-music", musicOn, "Music on", "Music off"); if (ac) musicBus.gain.setTargetAtTime(musicOn && playing ? .55 : 0, ac.currentTime, .4); });
+$("b-cap").addEventListener("click", () => { capOn = !capOn; toggle("b-cap", capOn, "Captions on", "Captions off"); cap.classList.toggle("off", !capOn); });
+$("voice").addEventListener("change", e => { voice = voices[+e.target.value] || null; loadVoices(); if (playing) { synth?.cancel(); playLine(); } });
+$("b-full").addEventListener("click", () => { try { (document.fullscreenElement ? document.exitFullscreen() : frame.requestFullscreen())?.catch?.(() => {}); } catch (e) {} });
+document.addEventListener("keydown", e => {
+  if (e.target.closest("select, input, textarea")) return;
+  if (e.key === " " && !e.target.closest("button")) { e.preventDefault(); playing ? pause() : play(); }
+  if (e.key === "ArrowRight") jump(pos.s + 1);
+  if (e.key === "ArrowLeft") jump(pos.s - 1);
+});
+document.addEventListener("visibilitychange", () => { if (document.hidden) pause(); });
+$("script").innerHTML = SCENES.map(s => `<div><b>${s.n} · ${s.t}</b><p>${s.lines.join(" ")}</p></div>`).join("");
+
+// at rest: the title frame, fully drawn
+buildScene(1); beats[0]().progress(1); $("chap-n").textContent = "00"; $("chap-t").textContent = "Signal Service"; built = -1;
+})();
+</script>
+

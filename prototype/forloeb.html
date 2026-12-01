@@ -1,0 +1,292 @@
+<title>Signalservice-forløbet</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@500&display=swap">
+<style>
+/* Layout: four swimlanes (actors) x eight steps; one case token travels the lanes, notes per audience below. */
+:root {
+  --bg: #eef1f3; --panel: #ffffff; --ink: #17212b; --ink-2: #4a5866; --line: #d3dae0; --asphalt: #2b3540;
+  --accent: #0b6bcb; --red: #d4372c; --amber: #e3a008; --green: #1f8a4c;
+  --tint-red: #fbe9e7; --tint-amber: #fdf3dc; --tint-green: #e3f3ea; --tint-accent: #e3eefa;
+  --display: "Barlow Condensed", "Arial Narrow", sans-serif; --body: "IBM Plex Sans", system-ui, sans-serif; --mono: "IBM Plex Mono", ui-monospace, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #12171c; --panel: #1b232b; --ink: #e6ebef; --ink-2: #a5b1bc; --line: #2f3a45; --asphalt: #0c1014;
+  --accent: #5aa7f0; --red: #f0685c; --amber: #f2c14e; --green: #4cc483;
+  --tint-red: #3a1f1d; --tint-amber: #3a3019; --tint-green: #183325; --tint-accent: #172c42; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #12171c; --panel: #1b232b; --ink: #e6ebef; --ink-2: #a5b1bc; --line: #2f3a45; --asphalt: #0c1014;
+  --accent: #5aa7f0; --red: #f0685c; --amber: #f2c14e; --green: #4cc483;
+  --tint-red: #3a1f1d; --tint-amber: #3a3019; --tint-green: #183325; --tint-accent: #172c42; color-scheme: dark }
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--ink); font: 15px/1.55 var(--body); }
+.wrap { max-width: 1240px; margin: 0 auto; padding-block: 28px 56px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: grid; gap: 20px; }
+h1, h2, h3 { font-family: var(--display); font-weight: 700; letter-spacing: .01em; text-wrap: balance; margin: 0; }
+h1 { font-size: clamp(32px, 5vw, 48px); line-height: 1.02; }
+h2 { font-size: 26px; }
+h3 { font-size: 19px; }
+p { margin: 0; }
+.mono { font-family: var(--mono); font-size: .9em; font-variant-numeric: tabular-nums; }
+.eyebrow { font: 600 12px/1 var(--body); letter-spacing: .12em; text-transform: uppercase; color: var(--ink-2); }
+a { color: var(--accent); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* header with a signal head as the mark */
+.top { display: flex; gap: 20px; align-items: flex-end; flex-wrap: wrap; justify-content: space-between; }
+.top > div:first-child { min-width: 0; max-width: 720px; display: grid; gap: 8px; }
+.lede { color: var(--ink-2); max-width: 64ch; }
+.signal { display: inline-flex; flex-direction: column; gap: 5px; padding: 7px; background: var(--asphalt); border-radius: 10px; vertical-align: middle; margin-right: 10px; }
+.signal i { width: 12px; height: 12px; border-radius: 50%; background: #3b4651; display: block; transition: background .3s; }
+.signal i.on.r { background: var(--red); } .signal i.on.y { background: var(--amber); } .signal i.on.g { background: var(--green); }
+
+/* controls */
+.controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.btn { font: 600 14px/1 var(--body); border: 1px solid var(--line); background: var(--panel); color: var(--ink); border-radius: 6px; padding: 9px 14px; cursor: pointer; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--panel); }
+.btn:disabled { opacity: .45; cursor: default; }
+.dots { display: flex; gap: 6px; flex-wrap: wrap; }
+.dots button { width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--line); background: var(--panel); color: var(--ink-2); font: 500 12px/1 var(--mono); cursor: pointer; padding: 0; }
+.dots button[aria-current="step"] { background: var(--ink); color: var(--panel); border-color: var(--ink); }
+.dots button.done { border-color: var(--ink-2); color: var(--ink); }
+
+/* status strip: case number, status and the response clock */
+.strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.strip > div { background: var(--panel); padding: 12px 16px; display: grid; gap: 4px; min-width: 0; }
+.strip b { font: 700 22px/1.1 var(--display); letter-spacing: .02em; }
+.pill { display: inline-block; align-self: start; font: 600 12.5px/1.4 var(--body); padding: 2px 10px; border-radius: 999px; background: var(--tint-accent); color: var(--accent); justify-self: start; }
+.pill.red { background: var(--tint-red); color: var(--red); } .pill.amber { background: var(--tint-amber); color: var(--amber); } .pill.green { background: var(--tint-green); color: var(--green); }
+.clock { height: 8px; border-radius: 4px; background: var(--bg); overflow: hidden; margin-top: 4px; }
+.clock i { display: block; height: 100%; width: 0; background: var(--green); transition: width .6s ease; }
+
+/* stage */
+.stage-wrap { overflow-x: auto; border-radius: 12px; border: 1px solid var(--line); background: var(--panel); }
+.stage { position: relative; display: grid; grid-template-columns: 132px repeat(8, minmax(150px, 1fr)); min-width: 1330px; }
+.lane-name { position: sticky; left: 0; z-index: 3; padding: 14px; font: 700 17px/1.15 var(--display); letter-spacing: .02em; border-bottom: 1px solid var(--line); border-right: 1px solid var(--line); display: flex; align-items: center; background: var(--bg); }
+.lane-name small { display: block; font: 400 12px/1.3 var(--body); color: var(--ink-2); letter-spacing: 0; }
+.cell { border-bottom: 1px solid var(--line); border-right: 1px dashed var(--line); min-height: 132px; padding: 10px 8px 10px 30px; display: flex; align-items: center; }
+.cell:nth-child(9n) { border-right: 0; }
+.row-last { border-bottom: 0; }
+.card { width: 100%; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 9px 10px; display: grid; gap: 4px; font-size: 13px; line-height: 1.4; opacity: 0; transform: translateY(6px); transition: opacity .4s, transform .4s, border-color .3s, box-shadow .3s; }
+.card.shown { opacity: .55; transform: none; }
+.card.now { opacity: 1; border-color: var(--ink); box-shadow: 0 4px 14px rgba(0, 0, 0, .12); }
+.card .t { font: 500 11.5px/1.2 var(--mono); color: var(--ink-2); }
+.card b { font-weight: 600; }
+.token { position: absolute; left: 0; top: 0; width: 26px; height: 26px; margin: -13px 0 0 -13px; border-radius: 50%; background: var(--ink); color: var(--panel); display: grid; place-items: center; font: 700 10px/1 var(--display); letter-spacing: .04em; transition: transform .8s cubic-bezier(.55, 0, .25, 1); z-index: 2; pointer-events: none; box-shadow: 0 0 0 4px var(--panel); }
+.colhead { background: var(--panel); padding: 8px; font: 500 12px/1 var(--mono); color: var(--ink-2); border-bottom: 1px solid var(--line); border-right: 1px dashed var(--line); text-align: center; }
+.colhead.cur { color: var(--ink); font-weight: 700; }
+
+/* step text and audience notes */
+.now-panel { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 20px; }
+@media (max-width: 860px) { .now-panel { grid-template-columns: minmax(0, 1fr); } }
+.box { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; display: grid; gap: 10px; align-content: start; min-width: 0; }
+.box ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.tabs button { font: 600 14px/1 var(--body); background: none; border: 0; border-bottom: 3px solid transparent; padding: 10px 12px; color: var(--ink-2); cursor: pointer; }
+.tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); }
+
+/* bottom sections */
+.cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px; }
+.arch { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.arch div { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; font-size: 13.5px; display: grid; gap: 2px; background: var(--bg); }
+.arch div b { font-family: var(--display); font-size: 17px; letter-spacing: .02em; }
+.foot { color: var(--ink-2); font-size: 13px; }
+@media (prefers-reduced-motion: reduce) { .token, .card, .clock i, .signal i { transition: none; } }
+</style>
+
+<div class="wrap">
+  <header class="top">
+    <div>
+      <span class="eyebrow">Signalservice · Letbane på Ring 3</span>
+      <h1><span class="signal" aria-hidden="true"><i class="r" id="sig-r"></i><i class="y" id="sig-y"></i><i class="g" id="sig-g"></i></span>Én fejl, fra melding til regneark</h1>
+      <p class="lede">Sådan bevæger en sag sig gennem systemet: fra Glostrup Kommune melder et slukket rødt lys, til sagen er kontrolleret, godkendt og overført. Eksemplet bruger prototypens eksempeldata og eksempelpriser.</p>
+    </div>
+    <div class="controls" aria-label="Afspilning">
+      <button class="btn" id="prev" aria-label="Forrige trin">←</button>
+      <button class="btn primary" id="play">Afspil</button>
+      <button class="btn" id="next" aria-label="Næste trin">→</button>
+      <div class="dots" id="dots" role="group" aria-label="Gå til trin"></div>
+    </div>
+  </header>
+
+  <section class="strip" aria-label="Sagens tilstand">
+    <div><span class="eyebrow">Sag</span><b id="s-nr">AN-26-0041</b><span class="mono" id="s-sub">GL7 Kindebjergvej</span></div>
+    <div><span class="eyebrow">Status</span><span class="pill" id="s-status">Fejlmeldt</span></div>
+    <div><span class="eyebrow">Responstid · klasse 3, 1 arbejdsdag</span><span id="s-resp" class="mono">Frist man. 2.11 kl. 07:52</span><div class="clock" aria-hidden="true"><i id="s-clock"></i></div></div>
+    <div><span class="eyebrow">Beløb</span><b id="s-amount">–</b><span class="mono" id="s-amsub">ekskl. moms</span></div>
+  </section>
+
+  <div class="stage-wrap" id="stage-wrap">
+    <div class="stage" id="stage" aria-label="Forløbet fordelt på aktører"></div>
+  </div>
+
+  <section class="now-panel" aria-live="polite">
+    <div class="box"><span class="eyebrow" id="n-step">Trin 1 af 8</span><h2 id="n-title"></h2><p id="n-text"></p><ul id="n-points"></ul></div>
+    <div class="box">
+      <div class="tabs" role="tablist" aria-label="Hvad betyder trinnet for">
+        <button role="tab" id="tab-team" data-aud="team" aria-selected="true">Vores team</button>
+        <button role="tab" id="tab-ledelse" data-aud="ledelse" aria-selected="false">Ledelsen</button>
+        <button role="tab" id="tab-it" data-aud="it" aria-selected="false">IT</button>
+      </div>
+      <p id="n-aud" role="tabpanel"></p>
+    </div>
+  </section>
+
+  <section class="cols">
+    <div class="box">
+      <span class="eyebrow">For ledelsen</span><h3>Hvad systemet giver</h3>
+      <ul>
+        <li>Fejlmeldinger, rapporter, fakturaer og dokumentation samlet ét sted i stedet for på mail.</li>
+        <li>Priser kontrolleres mod kontrakten, og dobbeltfakturering, garanti og eftersyn tjekkes automatisk.</li>
+        <li>Responstider efter Appendix A måles fra et tidspunkt, leverandøren ikke kan ændre.</li>
+        <li>Historik pr. kryds og komponent: hvad er skiftet, hvornår, hvorfor, og om det var under garanti.</li>
+        <li>Vejmyndighederne melder selv fejl og ser selv de godkendte sager.</li>
+        <li>Regnearket udfyldes med ét klik, og ændringer efter overførsel bliver fanget.</li>
+      </ul>
+    </div>
+    <div class="box">
+      <span class="eyebrow">For IT</span><h3>Sådan er prototypen bygget</h3>
+      <div class="arch">
+        <div><b>Browser</b>Én side. Samme regelfil som serveren.</div>
+        <div><b>Server</b>Node.js 22, ingen eksterne pakker.</div>
+        <div><b>Database</b>SQLite. Filer uden for webmappen.</div>
+        <div><b>Login</b>Adgangskode (scrypt) og SMS-kode.</div>
+        <div><b>Roller</b>Bygherre, ITS, vejmyndighed. Filtreret på serveren.</div>
+        <div><b>Revisionslog</b>Kan ikke ændres eller slettes.</div>
+      </div>
+      <p class="foot">Før drift: HTTPS, Entra ID-login, backup, virusscanning af filer, opbevaringsregler og GDPR, overvågning og sikkerhedstest. Alternativet er at genopbygge den i Microsoft 365 (Power Apps og Dataverse).</p>
+    </div>
+  </section>
+
+  <p class="foot">Prototypen kan prøves på <a href="https://claude.ai/artifact/TLTJXDm596SyyGg1ho23JC" target="_blank" rel="noopener">claude.ai/artifact/TLTJXDm596SyyGg1ho23JC</a>. Sager, personer og priser i eksemplet er opdigtede.</p>
+</div>
+
+<script>
+const LANES = [["myn", "Vejmyndighed", "Glostrup Kommune"], ["its", "ITS Teknik", "Leverandøren"], ["sys", "Systemet", "Automatisk"], ["byg", "Bygherre", "Jer"]];
+// Respons clock: the deadline is 1 workday (Fri 07:52 to Mon 07:52), work started after 78 minutes
+const STEPS = [
+  { lane: "byg", t: "I dag", card: "<b>Mails, PDF'er og regneark</b>Alt læses og tastes manuelt.", sig: "r",
+    nr: "Ingen sag", sub: "Rapporter kommer på mail", status: ["Manuelt", "red"], resp: "Måles ikke i dag", clock: 0, amount: "–",
+    title: "I dag: alt kommer på mail",
+    text: "ITS sender servicerapporter, proforma-fakturaer og fotos på mail. Hver sag læses, priserne sammenlignes med tilbudslisten, og tallene tastes ind i regnearket.",
+    points: ["Ingen fælles historik pr. kryds eller komponent", "Dobbeltfakturering og garanti opdages kun, hvis man husker det", "Responstid kan ikke dokumenteres"],
+    team: "Det er her, tiden går i dag: læse mails, finde bilag, tjekke priser og taste i regnearket. Resten af forløbet viser, hvad systemet overtager.",
+    ledelse: "Kontrollen afhænger af den enkelte medarbejders hukommelse og tid. Der er ingen samlet viden om, hvor ofte det samme kryds eller den samme komponent fejler.",
+    it: "Data ligger i mailbokse og et regneark. Der er ingen adgangsstyring pr. vejmyndighed og ingen log over, hvem der har godkendt hvad." },
+  { lane: "myn", t: "fre. 30.10 07:52", card: "<b>Fejl meldt</b>AN-26-0041 · GL7. Rødt lys ude i fodgængersignal.", sig: "r",
+    nr: "AN-26-0041", sub: "GL7 Kindebjergvej", status: ["Fejlmeldt", "red"], resp: "Fejlmeldt fre. 30.10 kl. 07:52 · frist man. 2.11 kl. 07:52", clock: 2, amount: "–",
+    title: "Glostrup Kommune melder fejlen",
+    text: "Kommunen melder fejlen direkte i systemet: kryds, sted i krydset, kategori efter Appendix A, hvornår fejlen blev set, beskrivelse og foto.",
+    points: ["Systemet sætter tidspunktet for fejlmeldingen", "Kategorien giver fejlklasse 3: 1 arbejdsdag", "Kommunen kan kun vælge sine egne kryds"],
+    team: "I behøver ikke videresende noget. Fejlmeldingen ligger i systemet med det samme, og I kan se den under Fejlmeldinger.",
+    ledelse: "Responstiden starter fra et tidspunkt, som hverken leverandøren eller vi selv kan ændre. Det gør kontraktens krav til responstid målbare.",
+    it: "POST /api/reports. Tidsstemplet sættes af serveren. Serveren tjekker, at krydset hører under brugerens myndighed. Handlingen skrives i revisionsloggen." },
+  { lane: "its", t: "08:05", card: "<b>Åbnet af ITS</b>Tidspunktet registreres.", sig: "y",
+    nr: "AN-26-0041", sub: "GL7 Kindebjergvej", status: ["Modtaget af ITS", "amber"], resp: "Åbnet 13 min efter fejlmeldingen", clock: 4, amount: "–",
+    title: "ITS åbner fejlmeldingen",
+    text: "Fejlmeldingen ligger i ITS' indbakke. Når de åbner den, registreres tidspunktet. Kommunen ser ikke ITS' arbejde, kun sin egen melding.",
+    points: ["Indbakken viser nye fejlmeldinger med fed skrift", "Åbningstidspunktet kan ikke slettes"],
+    team: "I kan se, om og hvornår ITS har set fejlmeldingen. Det er slut med at ringe og spørge.",
+    ledelse: "Vi kan dokumentere, hvornår leverandøren fik kendskab til fejlen.",
+    it: "POST /api/reports/:id/open. Kun rollen ITS. Første åbning gemmes og logges, senere åbninger ændrer intet." },
+  { lane: "its", t: "08:20", card: "<b>Sag ITS-26-1210</b>Oprettet fra fejlmeldingen. Estimat: 1 LED-enhed.", sig: "y",
+    nr: "ITS-26-1210", sub: "Fra AN-26-0041 · GL7", status: ["I gang hos ITS", "amber"], resp: "Frist man. 2.11 kl. 07:52", clock: 6, amount: "1.845,00 kr", amsub: "estimat",
+    title: "ITS opretter sagen",
+    text: "Sagen oprettes fra fejlmeldingen. Kryds, tidspunkt, anmelder og beskrivelse kopieres over og kan ikke ændres. ITS gemmer et estimat og sagen ligger som \"I gang\".",
+    points: ["Kun én sag pr. fejlmelding", "Estimatet er til orientering og skal ikke godkendes", "Sagen kan gemmes undervejs"],
+    team: "I kan følge sagen og se estimatet, før arbejdet går i gang, men I kan ikke afgøre den endnu.",
+    ledelse: "Vi får et overslag tidligt, så store sager ikke kommer som en overraskelse.",
+    it: "POST /api/cases med mode \"save\". Serveren kopierer oplysningerne fra fejlmeldingen, så klienten ikke kan ændre dem." },
+  { lane: "its", t: "09:10–09:50", card: "<b>Arbejdet udført</b>Rød LED-enhed i mast 1.1 skiftet. Fotos på posten.", sig: "y",
+    nr: "ITS-26-1210", sub: "GL7 · mast 1.1 · rød", status: ["I gang hos ITS", "amber"], resp: "Arbejdet startet 1 t 18 min efter fejlmeldingen", clock: 8, amount: "1.845,00 kr", amsub: "faktureret",
+    title: "Arbejdet udføres og dokumenteres",
+    text: "Teknikeren skifter den røde LED-enhed. På fakturaen vælger ITS posterne fra tilbudslisten. Hver post beder om sin egen dokumentation, og den udskiftede komponent vælges fra krydsets komponentliste.",
+    points: ["x.5.1.2 Elektrotekniker, 1 time · 695 kr", "x.5.3.34 Signalenhed (LED) · 1.150 kr, kræver fotos af defekt og ny", "Prisen hentes fra kontrakten og kan ikke ændres"],
+    team: "Dokumentationen sidder på den post, den hører til. I skal ikke lede efter, hvilket foto der hører til hvad.",
+    ledelse: "Komponentregistret bliver opdateret, så vi får historik pr. kryds, position og komponenttype.",
+    it: "Filer uploades enkeltvis (højst 10 MB, kun godkendte filtyper) og gemmes med tilfældigt navn og SHA-256 uden for webmappen." },
+  { lane: "sys", t: "10:02", card: "<b>Automatisk kontrol</b>Priser ✓ · dobbeltfakturering ✓ · responstid ✓ · <b>garanti ⚠</b>", sig: "y",
+    nr: "ITS-26-1210", sub: "Sendt til kontrol", status: ["Til kontrol", ""], resp: "Overholdt: startet 1 t 18 min efter, frist 1 arbejdsdag", clock: 8, done: true, amount: "1.845,00 kr", amsub: "faktureret",
+    title: "Sendt til kontrol: systemet tjekker sagen",
+    text: "ITS kan ikke sende sagen, før alle felter og al dokumentation er på plads. Derefter kører den automatiske kontrol, og sagen låses for ITS.",
+    points: ["Priser og poster passer med kontrakten", "Ingen lignende sag på krydset inden for 7 dage", "Responstiden er overholdt", "LED-enheden er under garanti til 2034 og burde ikke faktureres"],
+    team: "Kontrollen fanger det, man ellers skulle huske selv. Her er det garantien: komponenten er under garanti og bør ikke betales af os.",
+    ledelse: "Penge på garantikomponenter bliver fanget automatisk i stedet for at gå igennem ubemærket.",
+    it: "Reglerne ligger i én fil (core.js), som både browser og server kører. Serveren kører kontrollen igen, så den ikke kan omgås." },
+  { lane: "byg", t: "man. 2.11 09:15", card: "<b>Delvist godkendt</b>LED-posten afvist pga. garanti. 695 kr godkendt.", sig: "g",
+    nr: "ITS-26-1210", sub: "Afgjort af bygherren", status: ["Delvist godkendt", "green"], resp: "Overholdt", clock: 8, done: true, amount: "695,00 kr", amsub: "godkendt af 1.845,00 kr",
+    title: "I afgør sagen",
+    text: "Du afviser LED-posten med en kommentar om garantien og godkender resten. Systemet spørger en ekstra gang, før afgørelsen gemmes, og den kan altid fortrydes.",
+    points: ["Godkend, justér antal eller afvis pr. post, altid med kommentar", "Send retur med besked og filer, hvis noget mangler", "Vælg hvem der betaler"],
+    team: "Én skærm med sagen, dokumentationen og kontrollens fund. Ingen mails frem og tilbage.",
+    ledelse: "Hver afgørelse har en begrundelse og en dato, og vi kan se hvem der har truffet den.",
+    it: "Kun rollen bygherre kan afgøre. Ændringer kræver en særlig header og samme oprindelse (CSRF). Afgørelsen logges i revisionsloggen." },
+  { lane: "myn", t: "man. 2.11 09:16", card: "<b>Afsluttet</b>Række klar til regnearket. Glostrup ser den godkendte sag.", sig: "g",
+    nr: "ITS-26-1210", sub: "Afsluttet", status: ["Overført", "green"], resp: "Overholdt", clock: 8, done: true, amount: "695,00 kr", amsub: "i regnearket",
+    title: "Regnearket og kommunen",
+    text: "Sagen giver én række til regnearket: sagsnummer, godkendt beløb, vejmyndighed, betaler og jobtype. Glostrup Kommune kan nu se sagen med de godkendte poster og dokumentationen.",
+    points: ["Kopiér nye rækker med ét klik", "Ændres en sag efter overførsel, bliver det vist", "Kommunen ser ikke afviste poster, kommentarer eller historik"],
+    team: "Regnearket udfyldes uden indtastning, og systemet husker, hvad der er overført.",
+    ledelse: "Vejmyndighederne kan selv se, hvad de skal betale for, og hvorfor.",
+    it: "Vejmyndigheder får en renset kopi, som serveren filtrerer, før den sendes. De kan kun hente filer på deres egne godkendte sager." },
+];
+const N = STEPS.length, $ = id => document.getElementById(id);
+const stage = $("stage"), wrapEl = $("stage-wrap");
+const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+let cur = 0, timer = null, aud = "team";
+try { aud = localStorage.getItem("forloeb-aud") || "team"; } catch (e) {}
+
+// grid: header row, then one row per lane
+stage.innerHTML = `<div class="colhead" style="position:sticky;left:0;z-index:3"></div>` + STEPS.map((s, i) => `<div class="colhead" id="ch-${i}">${s.t}</div>`).join("") +
+  LANES.map(([k, name, sub], r) => `<div class="lane-name${r === LANES.length - 1 ? " row-last" : ""}"><span>${name}<small>${sub}</small></span></div>` +
+    STEPS.map((s, i) => `<div class="cell${r === LANES.length - 1 ? " row-last" : ""}" id="c-${k}-${i}">${s.lane === k ? `<div class="card" id="card-${i}"><span class="t">${s.t}</span>${s.card}</div>` : ""}</div>`).join("")).join("") +
+  `<div class="token" id="token" aria-hidden="true">SAG</div>`;
+$("dots").innerHTML = STEPS.map((s, i) => `<button id="dot-${i}" aria-label="Trin ${i + 1}: ${s.title.replace(/"/g, "")}">${i + 1}</button>`).join("");
+
+function placeToken() {
+  const cell = $(`c-${STEPS[cur].lane}-${cur}`), sr = stage.getBoundingClientRect(), cr = cell.getBoundingClientRect();
+  $("token").style.transform = `translate(${cr.left - sr.left + 15}px, ${cr.top - sr.top + cr.height / 2}px)`;
+}
+function show(i) {
+  cur = Math.max(0, Math.min(N - 1, i));
+  const s = STEPS[cur];
+  STEPS.forEach((_, j) => {
+    $("card-" + j).className = "card" + (j < cur ? " shown" : j === cur ? " shown now" : "");
+    $("ch-" + j).className = "colhead" + (j === cur ? " cur" : "");
+    const d = $("dot-" + j); d.setAttribute("aria-current", j === cur ? "step" : "false"); d.classList.toggle("done", j < cur);
+  });
+  placeToken();
+  // keep the current column in view on narrow screens
+  const cell = $(`c-${s.lane}-${cur}`);
+  const left = cell.offsetLeft - wrapEl.clientWidth / 2 + cell.offsetWidth / 2;
+  wrapEl.scrollTo({ left: Math.max(0, left), behavior: reduce ? "auto" : "smooth" });
+  ["r", "y", "g"].forEach(c => $("sig-" + c).classList.toggle("on", c === s.sig));
+  $("s-nr").textContent = s.nr; $("s-sub").textContent = s.sub;
+  const st = $("s-status"); st.textContent = s.status[0]; st.className = "pill " + s.status[1];
+  $("s-resp").textContent = s.resp; $("s-clock").style.width = s.clock + "%";
+  $("s-amount").textContent = s.amount; $("s-amsub").textContent = s.amsub || "ekskl. moms";
+  $("n-step").textContent = `Trin ${cur + 1} af ${N}`; $("n-title").textContent = s.title; $("n-text").textContent = s.text;
+  $("n-points").innerHTML = s.points.map(p => `<li>${p}</li>`).join("");
+  showAud();
+  $("prev").disabled = cur === 0; $("next").disabled = cur === N - 1;
+}
+function showAud() {
+  document.querySelectorAll("[data-aud]").forEach(b => b.setAttribute("aria-selected", String(b.dataset.aud === aud)));
+  $("n-aud").textContent = STEPS[cur][aud];
+}
+function stop() { clearInterval(timer); timer = null; $("play").textContent = "Afspil"; }
+function play() {
+  if (cur === N - 1) show(0);
+  $("play").textContent = "Pause";
+  timer = setInterval(() => { if (cur >= N - 1) return stop(); show(cur + 1); }, 4200);
+}
+$("play").addEventListener("click", () => timer ? stop() : play());
+$("prev").addEventListener("click", () => { stop(); show(cur - 1); });
+$("next").addEventListener("click", () => { stop(); show(cur + 1); });
+STEPS.forEach((_, i) => $("dot-" + i).addEventListener("click", () => { stop(); show(i); }));
+document.querySelectorAll("[data-aud]").forEach(b => b.addEventListener("click", () => { aud = b.dataset.aud; try { localStorage.setItem("forloeb-aud", aud); } catch (e) {} showAud(); }));
+document.addEventListener("keydown", e => { if (e.target.closest("input, textarea")) return; if (e.key === "ArrowRight") { stop(); show(cur + 1); } if (e.key === "ArrowLeft") { stop(); show(cur - 1); } });
+addEventListener("resize", placeToken);
+document.fonts?.ready.then(placeToken);
+show(0);
+</script>
+
