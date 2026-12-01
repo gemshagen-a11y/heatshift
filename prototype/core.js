@@ -272,63 +272,80 @@ const MONSTER_MASTER = ["st_lav", "st_radar", "st_hoj", "st_lav", "kombi", "st_h
 const GRUPPER = ["A1", "A2", "B1", "B2"];
 
 // ---------- RESPONSE TIMES (Appendix A) ----------
-// Failure classes: 1h, 2h, 1wd (1 workday), <n>wd (5-20 workdays), aftale (after appointment).
-// With two classes the first is the response deadline (work started) and the last the repair deadline
-// (work finished). "aftale" means the deadline can be agreed instead.
+// Fault catalogue: the failure situations of Appendix A "Response times" (TR p. 85-86; the tables for
+// 01-05 and 05-01 are identical) in Danish, with checkpoints for inspection (tilsyn). The English Appendix A
+// text is kept as reference. Entries without classes are not in Appendix A and are used for inspection only.
+// Classes: 1h, 2h, 1wd (1 workday), <n>wd (5-20 workdays), aftale (by appointment). Appendix A sets response
+// times only. With two classes the one that fits the case applies; until it is chosen, the strictest (first).
+const DOKPUNKT = "ITS' rapport og fotos dokumenterer reparationen";
 const FEJLKATALOG = [
-  ["Junction (RTSS)", "RTSS powered off", "1h"],
-  ["Junction (RTSS)", "Error on function (cycle time, programs etc.)", "2h"],
-  ["Junction (RTSS)", "Error on function (coordination, minor abrivation on greentimes)", "1wd aftale"],
-  ["RTSS, general", "Collision or damage not classified", "2h"],
-  ["Signal heads", "Damaged (hazard)", "1h"],
-  ["Signal heads", "Rotated, misleading for conflicting directions", "1h"],
-  ["Signal heads", "Risk of crash", "1h"],
-  ["Signal heads", "Shielding hood (turned hood) missing", "2h"],
-  ["Signal heads", "Damaged (non-hazard)", "1wd"],
-  ["Signal heads", "Rotated, reduced or missing visibility", "1wd"],
-  ["Signal heads", "Ordinary hood missing", "10wd"],
-  ["Signal heads", "Other minor failures, leaks or disturbing dirt/stickers", "10wd aftale"],
-  ["Signal poles", "Damaged pole (risk of tilting or hazard)", "1h 2h"],
-  ["Signal poles", "Open hatch (access to terminal block)", "2h"],
-  ["Signal poles", "Damaged poles with stop line signal", "1wd"],
-  ["Signal poles", "Damaged pole (non-hazard)", "1wd 10wd"],
-  ["Signal poles", "Defect or unsealed hatch", "1wd 5wd"],
-  ["Signal poles", "Out of plumb (more than 5 cm per meter)", "10wd aftale"],
-  ["Signal poles", "Other minor failures, leaks or disturbing dirt/stickers", "10wd aftale"],
-  ["Pedestrian push buttons", "Failure (non or permanent demand)", "2h"],
-  ["Pedestrian push buttons", "Damaged or open", "1h"],
-  ["Pedestrian push buttons", "Other minor failures, leaks or disturbing dirt/stickers", "5wd aftale"],
-  ["Acoustic signals", "Damaged, no sound or push button failure", "2h"],
-  ["Acoustic signals", "Tactile arrow missing, wrong direction, loose or defect", "1wd"],
-  ["Acoustic signals", "Other minor failures or disturbing dirt/stickers", "10wd"],
-  ["Cables", "Failure on communication cables", "1wd 10wd"],
-  ["Cables", "Failure on signal ring cables (switch off RTSS or with risk of switching off)", "2h"],
-  ["Cables", "Failure on signal ring cables (without switch off RTSS)", "10wd aftale"],
-  ["Signal units", "Several red lights out in same signal group", "2h"],
-  ["Signal units", "1st red light out in a signal group", "1wd"],
-  ["Signal units", "Several green / yellow lights out in same signal group", "1wd"],
-  ["Signal units", "1st green or 1st yellow out in a signal group", "5wd"],
-  ["Signal units", "Green 1-light arrow out", "2h"],
-  ["Signal units", "Acknowledgement light or light in bicycle symbol out", "5wd"],
-  ["Detectors", "Non-classified error", "2h"],
-  ["Detectors", "Missing demand of vehicles (missing activation of signal group)", "1h"],
-  ["Detectors", "Failure with consequence of cycle and programs", "2h"],
-  ["Detectors", "Defect radar/video setup and calibration (with minor consequences)", "5wd aftale"],
-  ["Detectors", "Defect inductive coil (with minor consequences)", "20wd"],
-  ["Detectors", "Defect detector cable", "1wd 10wd"],
-  ["Detectors", "Missing bus prioritisation", "5wd aftale"],
-  ["RTSCC", "Failure on control panel (non critical damage)", "5wd aftale"],
-  ["RTSCC", "Program clock (failure/damage)", "1wd aftale"],
-  ["RTSCC", "Open cabinet", "2h"],
-  ["RTSCC", "Damaged cabinat", "5wd aftale"],
-  ["RTSCC", "Other minor failures, leaks or disturbing dirt/stickers", "10wd aftale"],
-].map(([omraade, situation, klasser]) => ({ omraade, situation, klasser: klasser.split(" ") }));
+  ["F-01", "Samlet anlæg", "Anlæg slukket", "1h", ["Anlægget er i normal drift, og alle signalgrupper er aktive", "Årsagen til nedlukningen er fundet og afhjulpet", "Fejlen har ikke gentaget sig i SCALA-loggen"], "Normal status alene viser ikke, at årsagen er fjernet.", "Junction (RTSS)", "RTSS powered off"],
+  ["F-02", "Samlet anlæg", "Funktionsfejl: omløbstid og programmer", "2h", ["Korrekt program er aktivt", "Omløbstid og signalgrupper svarer til det godkendte program"], "Trafikstyrede tider varierer legitimt. Sammenlign med programgrundlaget.", "Junction (RTSS)", "Error on function (cycle time, programs etc.)"],
+  ["F-03", "Samlet anlæg", "Samordningsfejl / mindre afvigelse i grøntider", "1wd aftale", ["Samordning og grøntider er genoprettet", "Ur, offset og programvalg stemmer"], "Notér hvilken periode du har observeret.", "Junction (RTSS)", "Error on function (coordination, minor abrivation on greentimes)"],
+  ["F-04", "Samlet anlæg", "Påkørsel eller skade uden fastlagt fejltype", "2h", ["Alle skadede dele er fundet og repareret, ingen synlig restskade", "Normal funktion er genoprettet", "Ingen restfare på stedet", "Skaden er fotodokumenteret før reparation (skadevoldersag)"], "", "RTSS, general", "Collision or damage not classified"],
+  ["L-01", "Lanterner", "Beskadiget lanterne med fare", "1h", ["Ingen løse, skarpe eller nedfaldstruede dele", "Lanterne, beslag og skærm er intakte og sidder rigtigt", "Signalet ses korrekt fra tilkørslen"], "Kun visuel kontrol fra sikkert sted. Ingen klatring.", "Signal heads", "Damaged (hazard)"],
+  ["L-02", "Lanterner", "Drejet lanterne, vildledende for konfliktende retninger", "1h", ["Lanternen peger mod den rigtige trafik", "Ingen vildledende visning set fra konfliktende tilkørsler"], "Kan kun ses på stedet, ikke i SCALA.", "Signal heads", "Rotated, misleading for conflicting directions"],
+  ["L-03", "Lanterner", "Risiko for nedfald fra beskadiget lanterne", "1h", ["Den fysiske fare er fjernet", "Ophæng og komponenter er genskabt korrekt"], "", "Signal heads", "Risk of crash"],
+  ["L-04", "Lanterner", "Afskærmende specialskygge mangler", "2h", ["Korrekt specialskygge er monteret og intakt", "Signalet kan ikke ses fra forkerte retninger"], "", "Signal heads", "Shielding hood (turned hood) missing"],
+  ["L-05", "Lanterner", "Beskadiget lanterne uden fare", "1wd", ["Lanterne, front, skærm og beslag er uden restskader", "Signalet virker"], "", "Signal heads", "Damaged (non-hazard)"],
+  ["L-06", "Lanterner", "Drejet lanterne, nedsat eller manglende synlighed", "1wd", ["Retning og hældning er korrekt", "Signalet er synligt for den relevante trafik"], "Notér beplantning eller andet, der stadig skjuler signalet.", "Signal heads", "Rotated, reduced or missing visibility"],
+  ["L-07", "Lanterner", "Almindelig skygge mangler", "10wd", ["Korrekt skygge er monteret og sidder fast", "Signalet er læsbart"], "", "Signal heads", "Ordinary hood missing"],
+  ["L-08", "Lanterner", "Mindre fejl, utæthed, snavs eller klistermærker", "10wd aftale", ["Den anmeldte mangel er fjernet", "Front, symbol og samlinger er rene og tætte"], "", "Signal heads", "Other minor failures, leaks or disturbing dirt/stickers"],
+  ["M-01", "Signalmaster", "Beskadiget mast med vælterisiko eller fare", "1h 2h", ["Masten er repareret eller udskiftet, ingen deformation eller restfare", "Stabiliteten er dokumenteret af ITS", "Lanterner på masten sidder og peger rigtigt"], "En lodret mast beviser ikke bæreevne. Kræv dokumentation.", "Signal poles", "Damaged pole (risk of tilting or hazard)"],
+  ["M-02", "Signalmaster", "Åben luge med adgang til klemmer", "2h", ["Lugen er lukket og fastgjort", "Ingen adgang til klemmer eller synlige ledninger"], "Rør ikke ved eksponerede dele.", "Signal poles", "Open hatch (access to terminal block)"],
+  ["M-03", "Signalmaster", "Beskadiget mast med stoplinjesignal", "1wd", ["Mast og stoplinjesignal står i korrekt placering og højde", "Signalet er synligt og peger rigtigt"], "", "Signal poles", "Damaged poles with stop line signal"],
+  ["M-04", "Signalmaster", "Beskadiget mast uden fare", "1wd 10wd", ["Skade og deformation er udbedret", "Luger, mastnummer og udstyr er i orden"], "", "Signal poles", "Damaged pole (non-hazard)"],
+  ["M-05", "Signalmaster", "Defekt eller utæt luge", "1wd 5wd", ["Luge og fastgørelse er intakt og tæt", "Eventuel fugtskade indvendigt er behandlet (ifølge ITS' dokumentation)"], "", "Signal poles", "Defect or unsealed hatch"],
+  ["M-06", "Signalmaster", "Mast ude af lod (over 5 cm pr. meter)", "10wd aftale", ["Masten står i lod", "Signaludstyr på masten sidder i korrekt retning og niveau"], "", "Signal poles", "Out of plumb (more than 5 cm per meter)"],
+  ["M-07", "Signalmaster", "Mindre fejl, utæthed, snavs eller klistermærker", "10wd aftale", ["Den anmeldte mangel er fjernet", "Mastnummer er synligt, og overfladen er intakt"], "", "Signal poles", "Other minor failures, leaks or disturbing dirt/stickers"],
+  ["T-01", "Trykknapper", "Ingen eller permanent anmeldelse", "2h", ["Tryk giver anmeldelse og kvitteringslys", "Anmeldelsen ophører, som den skal", "Fodgængeren får grønt"], "", "Pedestrian push buttons", "Failure (non or permanent demand)"],
+  ["T-02", "Trykknapper", "Beskadiget eller åben trykknap", "1h", ["Kapslingen er lukket og intakt", "Knappen sidder fast", "Tryk og kvitteringslys virker"], "", "Pedestrian push buttons", "Damaged or open"],
+  ["T-03", "Trykknapper", "Mindre fejl, utæthed, snavs eller klistermærker", "5wd aftale", ["Knap, mærkning og kvitteringslys er rene og synlige", "Anmeldt utæthed er udbedret"], "", "Pedestrian push buttons", "Other minor failures, leaks or disturbing dirt/stickers"],
+  ["A-01", "Akustiske signaler", "Beskadiget, ingen lyd eller fejl på tilknyttet tryk", "2h", ["Lydsignalet virker i både rød og grøn fase", "Komponenten er intakt", "Tilknyttet tryk virker"], "Lyd kan kun kontrolleres på stedet.", "Acoustic signals", "Damaged, no sound or push button failure"],
+  ["A-02", "Akustiske signaler", "Taktil pil mangler, er forkert rettet, løs eller defekt", "1wd", ["Pilen er monteret, intakt og sidder fast", "Pilen peger i krydsningsretningen"], "", "Acoustic signals", "Tactile arrow missing, wrong direction, loose or defect"],
+  ["A-03", "Akustiske signaler", "Mindre fejl, snavs eller klistermærker", "10wd", ["Lydåbning, pil og tryk er fri for snavs og klistermærker", "Komponenten virker"], "", "Acoustic signals", "Other minor failures or disturbing dirt/stickers"],
+  ["K-01", "Kabler", "Fejl på kommunikationskabel", "1wd 10wd", ["Kommunikation og data i SCALA er genoprettet", "Ingen gentagne udfald siden reparationen"], "Online-symbol alene viser ikke stabilitet. Se loggen.", "Cables", "Failure on communication cables"],
+  ["K-02", "Kabler", "Signalringkabel: anlæg slukket eller risiko for nedlukning", "2h", ["Normal signalfunktion er genoprettet", "Kabelfejlen er dokumenteret udbedret (målerapport)"], "", "Cables", "Failure on signal ring cables (switch off RTSS or with risk of switching off)"],
+  ["K-03", "Kabler", "Signalringkabel: fejl uden nedlukning", "10wd aftale", ["Kabelfejlen er udbedret uden følgefejl på signalgrupper", "Ingen synlige ubeskyttede kabler"], "", "Cables", "Failure on signal ring cables (without switch off RTSS)"],
+  ["S-01", "Signallys", "Flere røde lys defekte i samme signalgruppe", "2h", ["Alle røde lys i gruppen lyser", "Årsag og følgefejl er afklaret"], "En ophørt alarm beviser ikke, at alle røde lys virker. Se efter.", "Signal units", "Several red lights out in same signal group"],
+  ["S-02", "Signallys", "Første røde lys defekt i en signalgruppe", "1wd", ["Det konkrete røde lys lyser og ses tydeligt"], "", "Signal units", "1st red light out in a signal group"],
+  ["S-03", "Signallys", "Flere grønne/gule lys defekte i samme signalgruppe", "1wd", ["Alle berørte lys virker i hver signalfase"], "", "Signal units", "Several green / yellow lights out in same signal group"],
+  ["S-04", "Signallys", "Første grønne eller gule lys defekt i en signalgruppe", "5wd", ["Det konkrete lys virker med korrekt farve og symbol"], "Kontrollér den konkrete lanterne, ikke en anden i samme gruppe.", "Signal units", "1st green or 1st yellow out in a signal group"],
+  ["S-05", "Signallys", "Grøn 1-lys pil defekt", "2h", ["Pilen lyser med korrekt symbol og retning", "Pilen hører til den rigtige signalgruppe"], "", "Signal units", "Green 1-light arrow out"],
+  ["S-06", "Signallys", "Kvitteringslys eller lys i cykelsymbol defekt", "5wd", ["Kvitteringslys/cykelsymbol lyser tydeligt i korrekt tilstand"], "", "Signal units", "Acknowledgement light or light in bicycle symbol out"],
+  ["D-01", "Detektorer", "Ikke klassificeret detektorfejl", "2h", ["Fejl, detektorfelt og berørt funktion er identificeret", "Fejlen er afhjulpet"], "", "Detectors", "Non-classified error"],
+  ["D-02", "Detektorer", "Manglende køretøjsanmeldelse / signalgruppe aktiveres ikke", "1h", ["Køretøjer registreres i det rigtige felt", "Signalgruppen aktiveres af anmeldelsen"], "Sammenhold trafikken på stedet med indgangen i SCALA.", "Detectors", "Missing demand of vehicles (missing activation of signal group)"],
+  ["D-03", "Detektorer", "Detektorfejl med påvirkning af omløb og programmer", "2h", ["Ingen falsk, manglende eller fastholdt anmeldelse", "Signalforløbet er normalt"], "", "Detectors", "Failure with consequence of cycle and programs"],
+  ["D-04", "Detektorer", "Radar/video: opsætning eller kalibrering", "5wd aftale", ["Det rigtige felt er dækket", "Trafikanter registreres korrekt, ingen fejlanmeldelser"], "", "Detectors", "Defect radar/video setup and calibration (with minor consequences)"],
+  ["D-05", "Detektorer", "Defekt induktiv sløjfe", "20wd", ["Sløjfen registrerer trafik", "Fræsning og forsegling er intakt"], "Ingen ophold i kørebanen.", "Detectors", "Defect inductive coil (with minor consequences)"],
+  ["D-06", "Detektorer", "Defekt detektorkabel", "1wd 10wd", ["Detektorsignalet er stabilt på korrekt indgang", "Kabelreparationen er dokumenteret"], "", "Detectors", "Defect detector cable"],
+  ["D-07", "Detektorer", "Manglende busprioritering", "5wd aftale", ["Bussen anmeldes korrekt", "Busprioriteringen virker for den berørte retning"], "Prioritering er ikke altid øjeblikkeligt grønt.", "Detectors", "Missing bus prioritisation"],
+  ["R-01", "Styreapparat/skab", "Fejl på betjeningspanel uden kritisk skade", "5wd aftale", ["Betjenings- og visningsfunktioner virker (ifølge ITS' test)", "Normal drift er upåvirket"], "", "RTSCC", "Failure on control panel (non critical damage)"],
+  ["R-02", "Styreapparat/skab", "Programur: fejl eller skade", "1wd aftale", ["Tid og dato er korrekt og synkroniseret", "Anlægget vælger de rigtige programmer"], "", "RTSCC", "Program clock (failure/damage)"],
+  ["R-03", "Styreapparat/skab", "Åbent styreskab", "2h", ["Skabet er lukket og aflåst", "Ingen tilgængelige elektriske dele eller restskader"], "", "RTSCC", "Open cabinet"],
+  ["R-04", "Styreapparat/skab", "Beskadiget styreskab", "5wd aftale", ["Kabinet, dør og fastgørelse er i orden", "Indvendige følgefejl er dokumenteret udbedret"], "", "RTSCC", "Damaged cabinat"],
+  ["R-05", "Styreapparat/skab", "Mindre fejl, utæthed, snavs eller klistermærker", "10wd aftale", ["Den anmeldte mangel er fjernet", "Skabet er tæt"], "", "RTSCC", "Other minor failures, leaks or disturbing dirt/stickers"],
+  ["P-01", "Manuel letbaneprioritering", "Kontakt til manuel letbaneprioritering (TR 4.10): fejl eller skade", "", ["Kontakten er intakt, fastgjort og lukket/aflåst", "Aktivering giver en prioriteringsanmodning, som kan ses i SCALA", "Letbanen får prioritering som specificeret, og anmodningen ophører igen"], "Står ikke i Appendix A. Påvirker fejlen letbaneprioriteringen, skal den udbedres inden for responstiden (note i Appendix A)."],
+  ["X-02", "Tværgående", "Midlertidig løsning efter akut reparation", "", ["Sluttilstanden er sikker", "Midlertidige dele er erstattet med permanente inden for én uge"], ""],
+  ["X-03", "Tværgående", "Dokumentation efter ændring", "", ["Komponent, signalgruppe og detektorfelt svarer til dokumentationen", "Tegninger og digital dokumentation er opdateret"], ""],
+  ["X-04", "Tværgående", "Fejl med påvirkning af letbaneprioritering", "", ["Letbanens anmeldelse og prioritering virker igen", "Signalforløbet svarer til godkendt grundlag"], ""],
+].map(([id, omraade, situation, klasser, checks, tip, enOmr, enSit]) => ({ id, omraade, situation, klasser: klasser ? klasser.split(" ") : [], checks: [...checks, DOKPUNKT], tip,
+  en: enSit ? { omraade: enOmr, situation: enSit } : null, kunTilsyn: !klasser }));
+const FEJL = Object.fromEntries(FEJLKATALOG.map(f => [f.id, f]));
+// Cases and reports store { id, omraade, situation }; older data stored the English Appendix A text
+function normFejl(f) {
+  if (!f) return null;
+  const x = FEJL[f.id] || FEJLKATALOG.find(k => (k.en && k.en.omraade === f.omraade && k.en.situation === f.situation) || (k.omraade === f.omraade && k.situation === f.situation));
+  return x ? { id: x.id, omraade: x.omraade, situation: x.situation } : null;
+}
 // Appendix A has one table for failures registered 01:00-05:00 and one for 05:00-01:00. The copies
 // received are identical, so both windows use the same catalogue; a different night table goes here.
 const RESPONSTABEL = { nat: FEJLKATALOG, dag: FEJLKATALOG };
-const OMRAADER = [...new Set(FEJLKATALOG.map(f => f.omraade))];
+// Areas ITS and reports choose from (Appendix A); inspection may also use the extra types
+const OMRAADER = [...new Set(FEJLKATALOG.filter(f => !f.kunTilsyn).map(f => f.omraade))];
+const OMRAADER_TILSYN = [...new Set(FEJLKATALOG.map(f => f.omraade))];
 const vinduet = tid => tid >= "01:00" && tid < "05:00" ? "nat" : "dag";
-const fejlOpslag = (f, tid) => f && RESPONSTABEL[vinduet(tid || "")].find(x => x.omraade === f.omraade && x.situation === f.situation);
+const fejlOpslag = (f, tid) => { const n = normFejl(f); return n ? RESPONSTABEL[vinduet(tid || "")].find(x => x.id === n.id) : undefined; };
 const KLASSE = { "1h": "Klasse 1 · 1 time", "2h": "Klasse 2 · 2 timer", "1wd": "Klasse 3 · 1 arbejdsdag", aftale: "Klasse 5 · efter aftale" };
 const klasseNavn = k => KLASSE[k] || `Klasse 4 · ${parseInt(k)} arbejdsdage`;
 
@@ -354,16 +371,18 @@ function frist(reg, klasse) {
 const fmtMin = n => n < 60 ? `${n} min` : n < 1440 ? `${Math.floor(n / 60)} t ${n % 60} min` : `${Math.floor(n / 1440)} d ${Math.floor(n % 1440 / 60)} t`;
 const isStamp = s => /^\d{4}-\d{2}-\d{2} ([01]\d|2[0-3]):[0-5]\d$/.test(s || "");
 const isTime = s => /^([01]\d|2[0-3]):[0-5]\d$/.test(s || "");
-// Works out deadlines, response time, duration and whether the deadlines were met
+// Response time (Appendix A sets response times only). With two classes the case's chosen class applies
+// (chosen at inspection), otherwise the strictest. Whether the work was finished within the response time
+// is shown as information only: Appendix A requires it only for faults that are a hazard or affect light rail priority.
 function responsTid(c) {
   const f = fejlOpslag(c.fejl, c.tid);
   if (!f || !c.dato || !isTime(c.tid)) return null;
   const reg = `${c.dato} ${c.tid}`, tal = f.klasser.filter(k => k !== "aftale"), aftale = f.klasser.includes("aftale");
-  const respFrist = tal[0] ? frist(reg, tal[0]) : null, udbFrist = tal.length > 1 ? frist(reg, tal[tal.length - 1]) : null;
-  const r = { f, reg, vindue: vinduet(c.tid), aftale, respFrist, udbFrist, respKlasse: tal[0], udbKlasse: tal.length > 1 ? tal[tal.length - 1] : null };
-  if (isStamp(c.start)) { r.respons = stampMin(c.start) - stampMin(reg); if (respFrist) r.respSent = Math.max(0, stampMin(c.start) - stampMin(respFrist)); }
+  const valgt = tal.includes(c.klasse), klasse = valgt ? c.klasse : tal[0] || null;
+  const r = { f, reg, vindue: vinduet(c.tid), aftale, klasse, valgt, flere: tal.length > 1, muligeKlasser: tal, respFrist: klasse ? frist(reg, klasse) : null };
+  if (isStamp(c.start)) { r.respons = stampMin(c.start) - stampMin(reg); if (r.respFrist) r.respSent = Math.max(0, stampMin(c.start) - stampMin(r.respFrist)); }
   if (isStamp(c.start) && isStamp(c.slut)) r.varighed = stampMin(c.slut) - stampMin(c.start);
-  if (isStamp(c.slut) && udbFrist) r.udbSent = Math.max(0, stampMin(c.slut) - stampMin(udbFrist));
+  if (isStamp(c.slut) && r.respFrist) r.faerdigSent = Math.max(0, stampMin(c.slut) - stampMin(r.respFrist));
   return r;
 }
 
@@ -401,6 +420,16 @@ const SEED = [
   { id: "c8", udskiftninger: [{ type: "udgang", fjern: "G9a+G9b/S/udgang2", aarsag: "Defekt komponent", serie: "UDG-26-55203", brugt: false, restLevetid: null }], anmFiler: ["VD_trafikcenter_fejlmelding.eml"], sagsnr: "ITS-26-1202", anlaeg: "G9a+G9b", dato: "2026-10-28", tid: "06:10", anmelder: { type: "Vejmyndighed", navn: "Vejdirektoratet, Trafikcenter", ref: "VD-TC-88213" }, type: "Drift", fejl: { omraade: "Junction (RTSS)", situation: "Error on function (cycle time, programs etc.)" }, start: "2026-10-28 07:05", slut: "2026-10-28 09:30", anmeldelse: "Gult blink på anlægget ved Hillerødmotorvejen.", arbejde: "Styreapparat-modul fejlede. Modul udskiftet, anlæg kører normalt program.", tekniker: "Mads Krogh", linjer: [L("x.4.1.3", 1), L("x.7.1.3", 1), L("x.5.1.3", 1)], filer: ["fejllog.txt", "foto_modul.jpg"], status: "afventer", log: sent("2026-10-28", "08:05") },
   { id: "c9", anm: "r3", observeret: "2026-10-29 08:40", aabnet: "2026-10-29 09:20", sagsnr: "ITS-26-1205", anlaeg: "L7", dato: "2026-10-29", tid: "09:05", anmelder: { type: "Bygherre", navn: "Hovedstadens Letbane, Mette Sørensen", ref: "AN-26-0040" }, type: "Drift", fejl: { omraade: "Detectors", situation: "Defect radar/video setup and calibration (with minor consequences)" }, start: "2026-10-29 11:10", slut: "", anmeldelse: "Letbanen får sent grønt ved Banegårdspladsen. Radar 2 ser ud til at miste letbanetoget.", arbejde: "Radar 2 fejlsøgt. Kalibrering hjalp ikke, ny radar er bestilt.", tekniker: "Ali Demir", linjer: [L("x.5.1.2", 1.5)], filer: [], status: "igang", log: [{ fra: LEV, tid: "2026-10-29 09:31", handling: "Oprettet", tekst: "", filer: [] }] },
 ].map((c, i) => ({ anmFiler: [], udskiftninger: [], estimat: [], ...c, seq: i + 1 }));
+// Example inspections: one approved, one with a deviation that is still open
+const SEED_TILSYN = [
+  { id: "t1", nr: "T-2026-001", dato: "2026-10-28", sag: "c6", kryds: "GL5", sagsnr: "ITS-26-1199", komponent: "Mast 1.1 · trykknap FL", fejl: "T-01", klasse: "", metode: "Fysisk på stedet",
+    checks: [{ t: "Tryk giver anmeldelse og kvitteringslys", s: "ok" }, { t: "Anmeldelsen ophører, som den skal", s: "ok" }, { t: "Fodgængeren får grønt", s: "ok" }, { t: DOKPUNKT, s: "ok" }],
+    anmeldt: "", start: "", slut: "", aftalt: false, note: "Testet tre gange. Virker.", fotos: [], afvStatus: "Åben", lukket: "", fejlmelding: null, af: "Bygherre", oprettet: "2026-10-28 09:40", opdateret: "2026-10-28 09:40" },
+  { id: "t2", nr: "T-2026-002", dato: "2026-10-28", sag: "c5", kryds: "L7", sagsnr: "ITS-26-1198", komponent: "Mast 1.1 · trykknap FL", fejl: "T-02", klasse: "", metode: "Fysisk på stedet",
+    checks: [{ t: "Kapslingen er lukket og intakt", s: "afv" }, { t: "Knappen sidder fast", s: "ok" }, { t: "Tryk og kvitteringslys virker", s: "ok" }, { t: DOKPUNKT, s: "ik" }],
+    anmeldt: "", start: "", slut: "", aftalt: false, note: "Låget er ikke skruet helt fast. Der kan komme vand ind.", fotos: [], afvStatus: "Åben", lukket: "", fejlmelding: null, af: "Bygherre", oprettet: "2026-10-28 10:15", opdateret: "2026-10-28 10:15" },
+];
+
 // Example fault reports made in AAMS by road authorities and the Employer
 const SEED_REPORTS = [
   { id: "r3", nr: "AN-26-0040", tid: "2026-10-29 09:05", anlaeg: "L7", lokalitet: "Letbanens overkørsel, østlig side", fejl: { omraade: "Detectors", situation: "Defect radar/video setup and calibration (with minor consequences)" }, observeret: "2026-10-29 08:40",
@@ -512,6 +541,7 @@ function initCase(c) {
   if (c.eksporteret) c.overfoert = { beloeb: approved(c), betaler: c.betaler };
   delete c.eksporteret; c.overfoert ??= null;
   c.anmFiler = fileList(c.anmFiler); c.filer = fileList(c.filer); c.udskiftninger ??= []; c.estimat ??= [];
+  c.fejl = normFejl(c.fejl); c.klasse ??= null;
   c.linjer.forEach(l => { l.dok ??= {}; l.filer = Object.fromEntries(Object.entries(l.filer || {}).map(([k, v]) => [k, fileList(v)])); });
   c.log = (c.log || []).map(e => ({ ...e, filer: fileList(e.filer) }));
   return c;
@@ -545,7 +575,7 @@ function runChecks(c, all) {
     const shared = [...new Set(c.linjer.filter(l => o.linjer.some(m => m.post === l.post)).map(l => l.post))];
     if (!shared.length) return;
     const materiel = shared.filter(p => !TIME_POSTER.includes(p) && !p.startsWith("x.5.2.") && p !== "x.4.1.3");
-    const sammeFejl = !!c.fejl && !!o.fejl && c.fejl.situation === o.fejl.situation, taet = Math.abs(dayNo(o.dato) - dayNo(c.dato)) <= 1;
+    const sammeFejl = !!normFejl(c.fejl) && normFejl(c.fejl)?.id === normFejl(o.fejl)?.id, taet = Math.abs(dayNo(o.dato) - dayNo(c.dato)) <= 1;
     if (materiel.length || sammeFejl || taet) add("advarsel", "Mulig dobbeltfakturering", `${o.sagsnr} på samme anlæg ${dk(o.dato)} har de samme poster (${shared.join(", ")})${sammeFejl ? " og samme fejlsituation" : ""}. Anmeldelse dér: "${o.anmeldelse}"`, false, shared);
   });
 
@@ -570,8 +600,7 @@ function runChecks(c, all) {
   if (isStamp(c.start) && isStamp(c.slut) && stampMin(c.slut) < stampMin(c.start)) add("fejl", "Arbejdet slutter før det starter", `Slut ${dkStamp(c.slut)} ligger før start ${dkStamp(c.start)}.`, true, null, "f-slut");
   if (isStamp(c.slut) && c.slut.slice(0, 10) > today()) add("fejl", "Sluttidspunktet ligger i fremtiden", `${dkStamp(c.slut)} er efter i dag.`, true, null, "f-slut");
   const rt = responsTid(c);
-  if (rt && rt.respSent > 0) add(rt.aftale ? "info" : "advarsel", "Responstid overskredet", `${klasseNavn(rt.respKlasse)} (Appendix A, ${rt.vindue === "nat" ? "01-05" : "05-01"}): registreret ${dkStamp(rt.reg)}, frist ${dkStamp(rt.respFrist)}, arbejdet startet ${dkStamp(c.start)}. ${fmtMin(rt.respSent)} for sent${rt.aftale ? ", medmindre andet er aftalt" : ""}.`);
-  if (rt && rt.udbSent > 0) add(rt.aftale ? "info" : "advarsel", "Udbedringsfrist overskredet", `${klasseNavn(rt.udbKlasse)}: frist ${dkStamp(rt.udbFrist)}, afsluttet ${dkStamp(c.slut)}. ${fmtMin(rt.udbSent)} for sent${rt.aftale ? ", medmindre andet er aftalt" : ""}.`);
+  if (rt && rt.respSent > 0) add(rt.aftale ? "info" : "advarsel", "Responstid overskredet", `${klasseNavn(rt.klasse)}${rt.flere && !rt.valgt ? " (strengeste klasse, indtil andet er valgt ved tilsyn)" : ""} (Appendix A, ${rt.vindue === "nat" ? "01-05" : "05-01"}): registreret ${dkStamp(rt.reg)}, frist ${dkStamp(rt.respFrist)}, arbejdet startet ${dkStamp(c.start)}. ${fmtMin(rt.respSent)} for sent${rt.aftale ? ", medmindre andet er aftalt" : ""}.`);
 
   // Replaced components: warranty, short lifetime, recurring faults, double replacement
   if ((c.udskiftninger || []).some(u => u.fjern)) {
@@ -631,7 +660,7 @@ function missingFields(d) {
   need("f-anm-navn", "Skriv anmelderens navn og evt. afdeling", String(a.navn || "").trim());
   if (d.type === "Skade" || a.type === "Politi") need("f-anm-ref", `Skriv anmelderens reference, fx politiets journalnummer (krævet ved ${d.type === "Skade" ? "skadesager" : "politianmeldelser"})`, String(a.ref || "").trim());
   if (a.type === "OCC") need("f-siemens", "Svar på, om fejlen er meldt til Siemens Customer Support", a.siemens);
-  if (d.type && d.type !== "Eftersyn") { need("f-omr", "Vælg fejlområde fra Appendix A", d.fejl?.omraade); if (d.fejl?.omraade) need("f-sit", "Vælg fejlsituation", d.fejl?.situation); }
+  if (d.type && d.type !== "Eftersyn") { need("f-omr", "Vælg anlægsdel", d.fejl?.omraade); if (d.fejl?.omraade) need("f-sit", "Vælg fejltype", FEJL[d.fejl?.id] && !FEJL[d.fejl.id].kunTilsyn); }
   need("f-anmeldelse", "Beskriv, hvad der blev anmeldt", String(d.anmeldelse || "").trim());
   // a report made in AAMS is its own documentation
   if (d.type && !NO_ANM_DOC.includes(d.type) && !d.anm) need("f-anmfiler", "Vedhæft dokumentation for anmeldelsen, fx mailen, sms'en eller et skærmbillede", (d.anmFiler || []).length);
@@ -701,7 +730,7 @@ function caseFields(d) {
   return {
     sagsnr: String(d.sagsnr || "").trim(), levRef: str(d.levRef, 60), anlaeg: String(d.anlaeg || ""), dato: String(d.dato || ""), tid: String(d.tid || ""), type: String(d.type || ""),
     anmelder: { type: String(a.type || ""), navn: String(a.navn || ""), ref: String(a.ref || ""), siemens: String(a.siemens || ""), siemensRef: String(a.siemensRef || "") },
-    fejl: d.fejl?.situation ? { omraade: String(d.fejl.omraade), situation: String(d.fejl.situation) } : null,
+    fejl: (n => n && !FEJL[n.id].kunTilsyn ? n : null)(normFejl(d.fejl)),
     start: isStamp(d.start) ? d.start : "", slut: isStamp(d.slut) ? d.slut : "",
     anmeldelse: String(d.anmeldelse || ""), arbejde: String(d.arbejde || ""), tekniker: String(d.tekniker || ""),
     // prices always come from the contract, never from the request
@@ -725,7 +754,7 @@ function withReport(d, r) {
 function basicProblem(d) {
   if (!ANL[d.anlaeg] && d.anlaeg) return "Ukendt anlæg.";
   if (d.type && !TYPER.includes(d.type)) return "Ukendt sagstype.";
-  if (d.fejl?.situation && !FEJLKATALOG.some(f => f.omraade === d.fejl.omraade && f.situation === d.fejl.situation)) return "Ukendt fejlsituation.";
+  if ((d.fejl?.id || d.fejl?.situation) && (!normFejl(d.fejl) || FEJL[normFejl(d.fejl).id].kunTilsyn)) return "Ukendt fejltype.";
   if (d.anmelder?.type && !ANMELDERE.includes(d.anmelder.type)) return "Ukendt anmelder.";
   const badPost = (d.linjer || []).filter(l => l.post && !POST[l.post]?.perSag).map(l => l.post);
   if (badPost.length) return `Posten findes ikke på tilbudslisten eller kan ikke faktureres på en servicesag: ${badPost.join(", ")}.`;
@@ -787,13 +816,15 @@ function resubmitCase(all, c, d, newFiles, rep) {
 }
 
 // ---------- REPORTS (fejlmeldinger) ----------
+// Normalises a stored report (older data stored the English fault text)
+function initReport(r) { r.fejl = normFejl(r.fejl); r.filer = fileList(r.filer); return r; }
 // Road authorities and the Employer report faults in AAMS. The registration time is the system's own,
 // so response times start from a time ITS cannot change.
 const HL = "Hovedstadens Letbane";
 function reportProblem(d, who) {
   if (!ANL[d.anlaeg]) return "Vælg krydset.";
   if (who.role === "myn" && myndighed(d.anlaeg) !== who.myndighed) return "Du kan kun melde fejl på kryds under din egen myndighed.";
-  if (!FEJLKATALOG.some(f => f.omraade === d.fejl?.omraade && f.situation === d.fejl?.situation)) return "Vælg fejlområde og fejlsituation.";
+  if (!normFejl(d.fejl) || FEJL[normFejl(d.fejl).id].kunTilsyn) return "Vælg anlægsdel og fejltype.";
   if (!isStamp(d.observeret)) return "Angiv hvornår fejlen blev observeret.";
   if (d.observeret.slice(0, 10) > today()) return "Tidspunktet for observationen ligger i fremtiden.";
   if (!str(d.beskrivelse, 4000)) return "Beskriv fejlen.";
@@ -806,7 +837,7 @@ function createReport(all, d, who, id) {
   const tid = nowStamp(), yy = tid.slice(2, 4);
   const n = Math.max(0, ...all.map(r => (r.nr.match(new RegExp(`^AN-${yy}-(\\d+)$`)) || [])[1] || 0).map(Number)) + 1;
   const r = { id, nr: `AN-${tid.slice(2, 4)}-${String(n).padStart(4, "0")}`, tid, anlaeg: d.anlaeg, lokalitet: str(d.lokalitet),
-    fejl: { omraade: d.fejl.omraade, situation: d.fejl.situation }, observeret: d.observeret, beskrivelse: str(d.beskrivelse, 4000),
+    fejl: normFejl(d.fejl), observeret: d.observeret, beskrivelse: str(d.beskrivelse, 4000),
     kontakt: { navn: str(d.kontakt.navn), tlf: str(d.kontakt.tlf, 30) },
     anmelder: who.role === "myn" ? { type: "Vejmyndighed", org: who.myndighed } : { type: "Bygherre", org: HL },
     filer: fileList(d.filer), aabnet: null, sag: null, sagsnr: null };
@@ -861,14 +892,81 @@ function decideCase(c, p) {
 // Spreadsheet transfer: remember what was copied, or clear a correction
 function markSheet(c) { c.overfoert = isApproved(c) ? { beloeb: approved(c), betaler: c.betaler } : null; return { case: c }; }
 
+// ---------- INSPECTION (tilsyn) ----------
+// The Employer checks ITS' repair before approving it. An inspection either belongs to a case in the portal
+// (junction, case number, times and the fault type come from the case) or is made freely, e.g. for an older
+// case or something seen on a round. Results, deadlines and deviations follow the standalone inspection app.
+const METODER = ["Fysisk på stedet", "SCALA / log", "Kun dokumentation"];
+const AFV_STATUS = ["Åben", "Meldt til ITS", "Lukket"];
+const CHECK_STATUS = { ok: "OK", afv: "Afvigelse", ik: "Ikke kontrolleret" };
+const ALLE_KLASSER = ["1h", "2h", "1wd", "5wd", "10wd", "20wd"];
+// Times an inspection is judged on: the case's when it belongs to one, otherwise those typed in
+const tilsynTider = (t, c) => c ? { reg: c.dato && isTime(c.tid) ? `${c.dato} ${c.tid}` : "", start: c.start || "", slut: c.slut || "" } : { reg: t.anmeldt || "", start: t.start || "", slut: t.slut || "" };
+function tilsynFrister(t, c) {
+  const f = FEJL[t.fejl]; if (!f) return null;
+  const fri = !f.klasser.length, tal = fri ? ALLE_KLASSER : f.klasser.filter(k => k !== "aftale"), aftale = f.klasser.includes("aftale");
+  const klasse = tal.includes(t.klasse) ? t.klasse : fri ? "" : tal[0];
+  const ti = tilsynTider(t, c), o = { fri, tal, aftale, klasse, reg: isStamp(ti.reg) ? ti.reg : "" };
+  if (!o.reg || !klasse) return o;
+  o.respFrist = frist(o.reg, klasse);
+  const over = (fr, x) => !isStamp(x) ? "Ikke oplyst" : stampMin(x) > stampMin(fr) ? (t.aftalt ? "Aftalt frist" : `Overskredet (${fmtMin(stampMin(x) - stampMin(fr))})`) : "Overholdt";
+  o.resp = over(o.respFrist, ti.start);
+  // finished within the response time: information only (required only for hazards or light rail priority)
+  o.faerdig = !isStamp(ti.slut) ? "Ikke oplyst" : stampMin(ti.slut) > stampMin(o.respFrist) ? `Nej (${fmtMin(stampMin(ti.slut) - stampMin(o.respFrist))} efter)` : "Ja";
+  o.sent = /^Overskredet/.test(o.resp);
+  return o;
+}
+const tilsynResultat = t => { const s = (t.checks || []).map(x => x.s); return s.includes("afv") ? "Afvigelse" : s.length && s.every(Boolean) && s.includes("ok") ? "Godkendt" : "Ikke færdig"; };
+const tilsynHarAfv = (t, c) => tilsynResultat(t) === "Afvigelse" || !!tilsynFrister(t, c)?.sent;
+const tilsynAaben = (t, c) => tilsynHarAfv(t, c) && t.afvStatus !== "Lukket";
+// The deviations of an inspection as lines of text, e.g. for a message to ITS
+function tilsynAfvigelser(t, c) {
+  const out = (t.checks || []).filter(x => x.s === "afv").map(x => x.t);
+  const fr = tilsynFrister(t, c);
+  if (fr?.sent) out.push(`Responsfristen ${dkStamp(fr.respFrist)} er ${fr.resp.toLowerCase()}`);
+  return out;
+}
+const nytTilsynNr = (all, dato) => { const y = String(dato || today()).slice(0, 4), n = Math.max(0, ...all.filter(t => String(t.nr || "").startsWith(`T-${y}-`)).map(t => +t.nr.slice(7) || 0)) + 1; return `T-${y}-${String(n).padStart(3, "0")}`; };
+// Validates and stores an inspection. d: the form; c: the case it belongs to (or null); who: { navn }.
+// Returns { tilsyn, klasse } where klasse is the fault class chosen for the case, or { error }.
+function saveTilsyn(all, d, c, who) {
+  // the client chooses the id of a new inspection, so a retry after a lost connection updates instead of duplicating
+  const key = d.id || d.newId, old = key ? all.find(t => t.id === key) : null;
+  // an inspection that was saved on a device but never reached the server keeps its own id (d.id === d.newId)
+  if (d.id && !old && d.id !== d.newId) return { error: "Tilsynet findes ikke." };
+  if (!old && !/^[A-Za-z0-9_-]{6,60}$/.test(String(d.newId || ""))) return { error: "Tilsynet mangler et id." };
+  const f = FEJL[d.fejl];
+  const kryds = c ? c.anlaeg : String(d.kryds || "");
+  if (!ANL[kryds]) return { error: "Vælg krydset." };
+  if (!f) return { error: "Vælg anlægsdel og fejltype." };
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d.dato || "")) return { error: "Skriv tilsynsdatoen." };
+  if (d.dato > today()) return { error: "Tilsynsdatoen ligger i fremtiden." };
+  const st = Array.isArray(d.checks) ? d.checks : [];
+  const checks = f.checks.map((tekst, i) => ({ t: tekst, s: CHECK_STATUS[st[i]?.s] ? st[i].s : "" }));
+  const tal = f.klasser.length ? f.klasser.filter(k => k !== "aftale") : ALLE_KLASSER;
+  const stamp = v => isStamp(v) ? v : "";
+  const t = {
+    id: old ? old.id : String(d.newId || ""), nr: old ? old.nr : nytTilsynNr(all, d.dato), dato: d.dato,
+    sag: c ? c.id : null, kryds, sagsnr: c ? c.sagsnr : str(d.sagsnr, 40), komponent: str(d.komponent, 120),
+    fejl: f.id, klasse: tal.includes(d.klasse) ? d.klasse : "", metode: METODER.includes(d.metode) ? d.metode : METODER[0], checks,
+    anmeldt: c ? "" : stamp(d.anmeldt), start: c ? "" : stamp(d.start), slut: c ? "" : stamp(d.slut), aftalt: !!d.aftalt,
+    note: str(d.note, 4000), fotos: fileList(d.fotos), afvStatus: AFV_STATUS.includes(d.afvStatus) ? d.afvStatus : "Åben",
+    lukket: d.afvStatus === "Lukket" && /^\d{4}-\d{2}-\d{2}$/.test(d.lukket || "") ? d.lukket : "",
+    fejlmelding: old?.fejlmelding || null, af: old?.af || str(who?.navn, 80), oprettet: old?.oprettet || nowStamp(), opdateret: nowStamp(),
+  };
+  if (!t.id) return { error: "Tilsynet mangler et id." };
+  return { tilsyn: t, klasse: c && f.klasser.filter(k => k !== "aftale").length > 1 && t.klasse ? t.klasse : null };
+}
+
 const api = {
   ANLAEG, ANL, KOMMUNER, myndighed, POSTER, POST, RULES, TYPER, tyClass, NO_ANM_DOC, ANMELDERE, SIEMENS, BETALERE, DEFAULT_BETALER, STATUS, DONE, LEV, BYG, SEED,
   today, nowStamp, dk, kr, dayNo, weekday, WEEKDAYS, lineSum, total, lineApproved, isApproved, approved, isNormalHours, sheetPending, fileRef, fileList, initCase,
-  FEJLKATALOG, RESPONSTABEL, OMRAADER, fejlOpslag, klasseNavn, frist, responsTid, fmtMin, isStamp, isTime, dkStamp, arbejdsdag, vinduet,
+  FEJLKATALOG, FEJL, normFejl, initReport, OMRAADER, OMRAADER_TILSYN, fejlOpslag, klasseNavn, frist, responsTid, fmtMin, isStamp, isTime, dkStamp, arbejdsdag, vinduet,
   KATEGORIER, EFTERSYN_POSTER, TEGNINGER, kildeFor, KOMPONENTTYPER, KTYPE, POST_KTYPE, AARSAGER, GARANTI_AARSAGER, grundbestand, idriftsat, register, aktive, underGaranti, addMonths, monthsBetween, fmtAge,
   runChecks, worst, missingFields, MYNDIGHEDER, publicCase, caseFields, draftProblem, submitCase, resubmitCase, decideCase, markSheet,
   POSTTEKST, EJER, FILTYPER, DOKKRAV, dokKrav, mastAntal, MALING_KOMMUNER, INDEHOLDT, ENHEDER, FARVE, udskiftet, masterFor, allFiles, lineDok,
-  createCase, updateCase, saveProblem, nextSagsnr, withReport, HL, reportProblem, createReport, openReport, publicReport, SEED_REPORTS,
+  createCase, updateCase, saveProblem, nextSagsnr,
+  METODER, AFV_STATUS, CHECK_STATUS, ALLE_KLASSER, tilsynTider, tilsynFrister, tilsynResultat, tilsynHarAfv, tilsynAaben, tilsynAfvigelser, nytTilsynNr, saveTilsyn, SEED_TILSYN, withReport, HL, reportProblem, createReport, openReport, publicReport, SEED_REPORTS,
 };
 if (typeof module !== "undefined" && module.exports) module.exports = api;
 else Object.assign(globalThis, api);

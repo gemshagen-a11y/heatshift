@@ -64,6 +64,7 @@ const commands = {
     if (db.prepare("SELECT COUNT(*) AS n FROM cases").get().n === 0) {
       JSON.parse(JSON.stringify(core.SEED)).map(core.initCase).forEach(L.saveCase);
       JSON.parse(JSON.stringify(core.SEED_REPORTS)).forEach(L.saveReport);
+      JSON.parse(JSON.stringify(core.SEED_TILSYN)).forEach(L.saveTilsynRow);
       console.log(`${core.SEED.length} eksempelsager og ${core.SEED_REPORTS.length} fejlmeldinger lagt ind.`);
     } else console.log("Der er allerede sager i databasen. Eksempelsager springes over.");
     const demo = [

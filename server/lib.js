@@ -25,6 +25,7 @@ db.exec(`
     expires INTEGER NOT NULL, created INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS cases (id TEXT PRIMARY KEY, seq INTEGER NOT NULL, data TEXT NOT NULL, updated TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS reports (id TEXT PRIMARY KEY, created TEXT NOT NULL, data TEXT NOT NULL, updated TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS tilsyn (id TEXT PRIMARY KEY, created TEXT NOT NULL, data TEXT NOT NULL, updated TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS files (
     id TEXT PRIMARY KEY, name TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL, sha256 TEXT NOT NULL,
     uploaded_by INTEGER NOT NULL REFERENCES users(id), case_id TEXT, created TEXT NOT NULL);
@@ -88,6 +89,11 @@ const saveRow = c => db.prepare("INSERT INTO cases (id, seq, data, updated) VALU
 const allReports = () => db.prepare("SELECT data FROM reports ORDER BY created").all().map(r => JSON.parse(r.data));
 const saveReport = r => db.prepare("INSERT INTO reports (id, created, data, updated) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data, updated = excluded.updated")
   .run(r.id, r.tid, JSON.stringify(r), new Date().toISOString());
+// Inspections (tilsyn) made by the Employer
+const allTilsyn = () => db.prepare("SELECT data FROM tilsyn ORDER BY created").all().map(r => JSON.parse(r.data));
+const saveTilsynRow = t => db.prepare("INSERT INTO tilsyn (id, created, data, updated) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data, updated = excluded.updated")
+  .run(t.id, t.oprettet, JSON.stringify(t), new Date().toISOString());
+const deleteTilsyn = id => db.prepare("DELETE FROM tilsyn WHERE id = ?").run(id);
 function tx(fn) {
   db.exec("BEGIN IMMEDIATE");
   try { const r = fn(); db.exec("COMMIT"); return r; } catch (e) { db.exec("ROLLBACK"); throw e; }
@@ -118,4 +124,4 @@ const getFile = id => db.prepare("SELECT * FROM files WHERE id = ?").get(id);
 const filePath = id => path.join(FILE_DIR, id.replace(/[^0-9a-f-]/gi, ""));
 
 module.exports = { core, db, DATA_DIR, hashPassword, verifyPassword, DUMMY_HASH, passwordProblem, sha256, createUser, getUser, publicUser, audit,
-  allCases, saveCase, allReports, saveReport, tx, storeFile, getFile, filePath, FILE_TYPES, USER_COLS };
+  allCases, saveCase, allReports, saveReport, allTilsyn, saveTilsynRow, deleteTilsyn, tx, storeFile, getFile, filePath, FILE_TYPES, USER_COLS };

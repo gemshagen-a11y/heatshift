@@ -4,8 +4,9 @@
 const KEY = "signalservice-portal-v12", KEY_R = "signalservice-reports-v12";
 const fresh = () => JSON.parse(JSON.stringify(SEED));
 const freshReports = () => JSON.parse(JSON.stringify(SEED_REPORTS));
+const freshTilsyn = () => JSON.parse(JSON.stringify(SEED_TILSYN));
 const readKey = (k, def) => { try { const r = localStorage.getItem(k); if (r) return JSON.parse(r); } catch (e) {} return def(); };
-function save() { if (store.mode === "local") try { localStorage.setItem(KEY, JSON.stringify(cases)); localStorage.setItem(KEY_R, JSON.stringify(reports)); } catch (e) {} }
+function save() { if (store.mode === "local") try { localStorage.setItem(KEY, JSON.stringify(cases)); localStorage.setItem(KEY_R, JSON.stringify(reports)); localStorage.setItem(KEY_T, JSON.stringify(tilsyn)); } catch (e) {} }
 
 class ApiError extends Error {}
 async function api(method, url, body) {
@@ -47,7 +48,7 @@ const store = {
     if (this.mode === "server") cases = [];
   },
   snap: "",
-  async load() { if (this.mode === "server" && this.user) { const j = await api("GET", "api/cases"); this.snap = JSON.stringify([j.cases, j.reports]); cases = j.cases.map(initCase); reports = j.reports || []; hideStale(); } },
+  async load() { if (this.mode === "server" && this.user) { const j = await api("GET", "api/cases"); this.snap = JSON.stringify([j.cases, j.reports]); cases = j.cases.map(initCase); reports = (j.reports || []).map(initReport); tilsyn = j.tilsyn || []; await tilsynStore.overlay().catch(() => {}); hideStale(); } },
   local(res) { if (res.error) throw new ApiError(res.error); save(); return res.case || res.report; },
   rep(id) { return id ? reports.find(r => r.id === id) : null; },
   // mode "save" keeps the case in progress at ITS, "submit" sends it to control
@@ -140,7 +141,7 @@ const checksHtml = ch => `<ul class="checks">${ch.map(r => `<li class="${r.level
 // ---------- STATE ----------
 // Filter state for a case list
 const newFilter = fStatus => ({ fStatus, fType: [], fDev: false, sort: "ny", q: "", moreOpen: false });
-const state = { touched: new Set(), rsel: null, rq: "", rview: "liste", rdraft: null, jled: false, pinfo: {}, anlSel: null, jtab: "komp", myn: "Lyngby-Taarbæk Kommune", msel: null, mf: newFilter(["godkendt"]), lf: newFilter(["retur", "igang", "afventer"]), rtab: "detaljer", fStatus: ["afventer", "retur", "igang"], fType: [], fDev: false, sort: "ny", moreOpen: false, q: "", role: "kontrol", tab: "overblik", selected: "c1", anlQuery: "", anlOpen: null, vtab: "anm", vsel: "c4", onlyNew: true, copyText: "", dec: {}, tried: false };
+const state = { tv: { view: "liste" }, touched: new Set(), rsel: null, rq: "", rview: "liste", rdraft: null, jled: false, pinfo: {}, anlSel: null, jtab: "komp", myn: "Lyngby-Taarbæk Kommune", msel: null, mf: newFilter(["godkendt"]), lf: newFilter(["retur", "igang", "afventer"]), rtab: "detaljer", fStatus: ["afventer", "retur", "igang"], fType: [], fDev: false, sort: "ny", moreOpen: false, q: "", role: "kontrol", tab: "overblik", selected: "c1", anlQuery: "", anlOpen: null, vtab: "anm", vsel: "c4", onlyNew: true, copyText: "", dec: {}, tried: false };
 const app = document.getElementById("app");
 
 function toast(msg) { const t = document.getElementById("toast"); t.textContent = msg; t.hidden = false; clearTimeout(toast.h); toast.h = setTimeout(() => t.hidden = true, 2800); }
@@ -224,13 +225,14 @@ function responsHtml(c, f) {
   const tider = `${f("Arbejde startet", c.start ? dkStamp(c.start) : "")}${f("Arbejde afsluttet", c.slut ? dkStamp(c.slut) : "")}`;
   const aams = c.anm ? `${f("Fejlen observeret", c.observeret ? dkStamp(c.observeret) : "")}${f("Fejlmeldingen åbnet af ITS", c.aabnet ? dkStamp(c.aabnet) : "")}` : "";
   if (!rt) return `<h3 class="sec-title">Tidsforløb</h3><dl class="fields">${aams}${tider}${c.start && c.slut ? f("Varighed", fmtMin(stampDiff(c.start, c.slut))) : ""}</dl>`;
-  return `<h3 class="sec-title">Fejlklassifikation og responstid (Appendix A)</h3>
+  const klasseTxt = rt.klasse ? klasseNavn(rt.klasse) + (rt.flere ? ` <small class="hint">(${rt.valgt ? "valgt ved tilsyn" : `strengeste af ${rt.muligeKlasser.map(k => klasseNavn(k).replace(/^Klasse \d · /, "")).join(" og ")}, indtil andet vælges ved tilsyn`})</small>` : "") : "Efter aftale";
+  return `<h3 class="sec-title">Fejltype og responstid (Appendix A)</h3>
     <dl class="fields">
-      ${f("Fejlområde", esc(rt.f.omraade))}${f("Fejlsituation", esc(rt.f.situation))}
-      ${f("Fejlklasse", rt.f.klasser.map(klasseNavn).join(" + ") + ` <small class="hint">(tabel for fejl registreret ${rt.vindue === "nat" ? "01:00-05:00" : "05:00-01:00"})</small>`)}${f(c.anm ? "Fejlmeldt i AAMS" : "Fejl registreret", dkStamp(rt.reg))}
+      ${f("Anlægsdel", esc(rt.f.omraade))}${f("Fejltype", `${esc(rt.f.id)} · ${esc(rt.f.situation)}${rt.f.en ? `<br><small class="hint" lang="en">${esc(rt.f.en.situation)}</small>` : ""}`)}
+      ${f("Fejlklasse", klasseTxt)}${f(c.anm ? "Fejlmeldt i AAMS" : "Fejl registreret", dkStamp(rt.reg))}
       ${aams}
       ${f("Responsfrist (arbejde startet)", rt.respFrist ? dkStamp(rt.respFrist) : "Efter aftale")}${f("Arbejde startet", c.start ? `${dkStamp(c.start)} · responstid ${fmtMin(rt.respons)} ${rt.respFrist ? okChip(rt.respSent, rt.aftale) : ""}` : "")}
-      ${rt.udbFrist ? f("Udbedringsfrist (arbejde afsluttet)", dkStamp(rt.udbFrist)) : f("Udbedringsfrist", rt.aftale ? "Efter aftale" : "Ingen særskilt frist")}${f("Arbejde afsluttet", c.slut ? `${dkStamp(c.slut)} · varighed ${fmtMin(rt.varighed)} ${rt.udbFrist ? okChip(rt.udbSent, rt.aftale) : ""}` : "")}
+      ${f("Arbejde afsluttet", c.slut ? `${dkStamp(c.slut)} · varighed ${fmtMin(rt.varighed)}` : "")}${f("Afsluttet inden for responstiden", rt.respFrist && c.slut ? `${rt.faerdigSent > 0 ? `Nej, ${fmtMin(rt.faerdigSent)} efter` : "Ja"} <small class="hint">(oplysning: kræves kun ved fejl til fare eller med påvirkning af letbaneprioriteringen)</small>` : "")}
     </dl>`;
 }
 const stampDiff = (a, b) => { const m = st => { const [d, t] = st.split(" "); const [h, mi] = t.split(":").map(Number); return dayNo(d) * 1440 + h * 60 + mi; }; return m(b) - m(a); };
@@ -377,7 +379,7 @@ function listPane(enriched, f, o) {
   const row = ({ c, checks }) => `<li><button class="qrow ${tyClass(c.type)}" data-pick="${c.id}" aria-current="${c.id === state[o.selKey]}">
       <div class="qmain"><div class="qtop"><span class="sag">${esc(c.sagsnr)}</span></div>
         <div class="qsub">${esc(c.anlaeg)} · ${esc(ANL[c.anlaeg]?.navn)}</div>
-        <div class="qmeta"><span class="tag ${tyClass(c.type)}">${c.type}</span><span>${dk(c.dato)}</span>${o.showDev && c.status === "afventer" && worst(checks) !== "ok" ? devHtml(checks) : ""}</div></div>
+        <div class="qmeta"><span class="tag ${tyClass(c.type)}">${c.type}</span><span>${dk(c.dato)}</span>${o.showDev && c.status === "afventer" && worst(checks) !== "ok" ? devHtml(checks) : ""}${o.showDev && c.status === "afventer" ? tilsynChip(c, true) : ""}</div></div>
       <div class="qright"><span class="num">${kr(total(c))}</span>${isApproved(c) && !c.pub ? `<small class="num">${kr(approved(c))} godk.</small>` : ""}</div></button></li>`;
   const html = `<section class="card listpane" aria-label="${o.obj}">
         <div class="lv-h">
@@ -404,10 +406,11 @@ function renderKontrol() {
   const pend = enriched.filter(e => e.c.status === "afventer").length;
   const sheet = cases.filter(sheetPending).length;
   const nyeAnm = reports.filter(r => !r.sag).length;
-  setNav([["overblik", "Overblik"], ["sager", "Sager", pend], ["anm", "Fejlmeldinger", nyeAnm || null], ["regneark", "Regneark", sheet, sheet > 0], ["anlaeg", "Anlæg"], ["komp", "Komponenter"], ["tilbud", "Tilbudsliste"], ...(store.mode === "server" ? [["log", "Revisionslog"]] : [])], state.tab, "tab", k => { state.tab = k; if (k === "anlaeg") state.anlSel = null; if (k === "anm") state.rview = "liste"; render(); });
+  const tilsynMangler = cases.filter(c => c.status === "afventer" && !tilsynFor(c).length).length;
+  setNav([["overblik", "Overblik"], ["sager", "Sager", pend], ["anm", "Fejlmeldinger", nyeAnm || null], ["tilsyn", "Tilsyn", tilsynMangler || null], ["regneark", "Regneark", sheet, sheet > 0], ["anlaeg", "Anlæg"], ["komp", "Komponenter"], ["tilbud", "Tilbudsliste"], ...(store.mode === "server" ? [["log", "Revisionslog"]] : [])], state.tab, "tab", k => { if (k === "tilsyn" && state.tab === "tilsyn") { state.tv.view = "liste"; state.tv.d = null; } state.tab = k; if (k === "anlaeg") state.anlSel = null; if (k === "anm") state.rview = "liste"; render(); });
   app.innerHTML = `<div id="tabbody"></div>`;
   const body = document.getElementById("tabbody");
-  ({ overblik: () => renderOverblik(body), sager: () => renderSager(body, enriched), anm: () => renderReports(body, "kontrol"), regneark: () => renderRegneark(body), anlaeg: () => state.anlSel ? renderJunction(body, state.anlSel) : renderAnlaeg(body), komp: () => renderKomponenter(body), tilbud: () => renderTilbud(body), log: () => renderAudit(body) })[state.tab]();
+  ({ overblik: () => renderOverblik(body), sager: () => renderSager(body, enriched), anm: () => renderReports(body, "kontrol"), tilsyn: () => renderTilsyn(body), regneark: () => renderRegneark(body), anlaeg: () => state.anlSel ? renderJunction(body, state.anlSel) : renderAnlaeg(body), komp: () => renderKomponenter(body), tilbud: () => renderTilbud(body), log: () => renderAudit(body) })[state.tab]();
 }
 
 // ---------- OVERVIEW ----------
@@ -445,8 +448,8 @@ function renderOverblik(body) {
   const months = Array.from({ length: 12 }, (_, i) => addMonths(TODAY.slice(0, 8) + "01", i - 11).slice(0, 7));
   const mi = c => months.indexOf(c.dato.slice(0, 7));
   // response time: cases with a deadline and a recorded start; late cases whose deadline may be agreed are left out
-  const rt = per.map(c => ({ c, r: responsTid(c) })).filter(x => x.r && x.r.respFrist && x.r.respons != null && !(x.r.aftale && (x.r.respSent > 0 || x.r.udbSent > 0)));
-  const sen = x => x.r.respSent > 0 || x.r.udbSent > 0;
+  const rt = per.map(c => ({ c, r: responsTid(c) })).filter(x => x.r && x.r.respFrist && x.r.respons != null && !(x.r.aftale && x.r.respSent > 0));
+  const sen = x => x.r.respSent > 0;
   const ok = rt.filter(x => !sen(x)).length;
   const afgjort = per.filter(c => DONE.includes(c.status));
   const godk = afgjort.reduce((t, c) => t + approved(c), 0), afv = afgjort.reduce((t, c) => t + total(c) - approved(c), 0);
@@ -467,6 +470,7 @@ function renderOverblik(body) {
       ${tile("regneark", "Godkendt", `${kort(godk)} kr`, `${afgjort.filter(isApproved).length} sager`)}
       ${tile("sager:alle", "Afvist ved kontrol", `${kort(afv)} kr`, godk + afv ? `${(afv / (godk + afv) * 100).toLocaleString("da-DK", { maximumFractionDigits: 1 })} % af det fakturerede` : "–")}
       ${tile("komp", "Mulige garantikrav", krav.length, `${kr(kravSum)} i komponentposter`)}
+      ${tile("tilsyn:aabne", "Åbne afvigelser ved tilsyn", tilsyn.filter(t => tilsynAaben(t, tCase(t))).length, `${cases.filter(c => c.status === "afventer" && !tilsynFor(c).length).length} sager til kontrol uden tilsyn`)}
     </div>
     <div class="cols2">
       <section class="card"><div class="card-h">${ico("check")}<h2>Responstid pr. måned</h2><span class="meta">Antal sager med frist efter Appendix A</span></div>
@@ -481,6 +485,7 @@ function renderOverblik(body) {
   body.querySelectorAll("[data-nav]").forEach(b => b.addEventListener("click", () => {
     const [tab, st] = b.dataset.nav.split(":"); state.tab = tab;
     if (tab === "anm") state.rview = "liste";
+    if (tab === "tilsyn") { state.tv = { view: "liste", filter: st || "alle" }; render(); return window.scrollTo(0, 0); }
     if (st) { state.fStatus = st === "alle" ? STATUS_ORDER.slice() : st.split(","); state.fType = []; state.q = ""; state.selected = null; }
     render(); window.scrollTo(0, 0);
   }));
@@ -545,10 +550,11 @@ function caseFile(c, checks) {
         ${c.status === "igang" ? "" : DONE.includes(c.status) ? `<p class="hint" style="margin:0">Du kan altid fortryde afgørelsen. Sagen åbner igen med dine valg på posterne, så du kan rette dem.</p>
           <button class="btn" id="d-undo">Fortryd afgørelsen og ret sagen</button>` : `<p class="hint" style="margin:0">ITS kan rette sagen, indtil de genindsender den. Fortryder du, låses sagen igen for ITS.</p><button class="btn" id="d-undo">Fortryd "send retur" og hent sagen tilbage</button>`}`;
   return `<div class="record">
-    <section class="card full">${recHeader(c)}</section>
+    <section class="card full">${recHeader(c).replace('<div class="badges">', `<div class="badges">${tilsynChip(c)}`)}</section>
     <div class="rec-main"><section class="card">${recTabs(c, dec)}</section></div>
     <aside class="rec-side">
       <section class="card"><div class="card-h">${ico("check")}<h2>Automatisk kontrol</h2><span class="meta">${nFejl || nAdv ? [nFejl ? `${nFejl} fejl` : "", nAdv ? `${nAdv} ${nAdv === 1 ? "advarsel" : "advarsler"}` : ""].filter(Boolean).join(" · ") : "Ingen afvigelser"}</span></div><div class="card-b">${checksHtml(checks)}</div></section>
+      ${c.status === "igang" ? "" : tilsynKort(c)}
       <section class="card"><div class="card-h">${ico("decision")}<h2>Afgørelse</h2></div><div class="card-b decide">${decision}</div></section>
     </aside>
   </div>`;
@@ -556,7 +562,7 @@ function caseFile(c, checks) {
 
 function bindDecision(c) {
   const box = document.getElementById("detail");
-  bindRtabs(box); bindJumps(box);
+  bindRtabs(box); bindJumps(box); bindTilsynLinks(box);
   if (c.status !== "afventer") {
     document.getElementById("d-undo")?.addEventListener("click", async () => {
       const wasRetur = c.status === "retur", wasAfvist = c.status === "afvist";
@@ -728,7 +734,7 @@ function renderJunction(body, kode) {
     flags.push(`<b>${esc(ktNavn(k.type))}, ${esc(k.pos)}:</b> holdt kun ${fmtAge(monthsBetween(k.installeret, k.fjernet.dato))} (SN ${esc(k.serie)}, forventet ${KTYPE[k.type].levetid} år).`));
   const garantiMiss = removed.filter(k => underGaranti(k, k.fjernet.dato) && GARANTI_AARSAGER.includes(k.fjernet.aarsag) && cases.find(c => c.id === k.fjernet.sag)?.type !== "Garanti");
   const t = state.jtab;
-  const tabs = [["komp", `Komponenter (${act.length})`], ["udsk", `Udskiftninger (${removed.length})`], ["sager", `Sager (${sager.length})`], ["aarsag", "Fejlårsager"]];
+  const tabs = [["komp", `Komponenter (${act.length})`], ["udsk", `Udskiftninger (${removed.length})`], ["sager", `Sager (${sager.length})`], ["aarsag", "Fejlårsager"], ...(state.role === "kontrol" ? [["tilsyn", `Tilsyn (${tilsyn.filter(x => x.kryds === kode).length})`]] : [])];
   const tab = {
     komp: () => {
       const loc = k => k.slot.startsWith("S/") ? "Styreskab" : `Mast ${k.slot.slice(1).split("/")[0]}`;
@@ -751,6 +757,11 @@ function renderJunction(body, kode) {
     sager: () => sager.length ? `<div class="tbl-wrap"><table><thead><tr><th>Sag</th><th>Dato</th><th>Type</th><th>Anmeldelse</th><th>Responstid</th><th class="r">Beløb</th><th>Status</th></tr></thead>
       <tbody>${sager.map(c => `<tr><td><button class="btn link" data-goto="${c.id}">${esc(c.sagsnr)}</button></td><td class="num">${dk(c.dato)}</td><td><span class="tag ${tyClass(c.type)}">${c.type}</span></td><td>${esc(c.anmeldelse)}</td><td class="num">${responsKort(c)}</td><td class="r num">${kr(total(c))}</td><td>${pill(c.status)}</td></tr>`).join("")}</tbody></table></div>`
       : `<p class="hint" style="margin:0">Ingen sager registreret.</p>`,
+    tilsyn: () => { const tl = tilsyn.filter(x => x.kryds === kode).sort((x, y) => y.dato.localeCompare(x.dato));
+      return (tl.length ? `<div class="tbl-wrap"><table><thead><tr><th>Tilsyn</th><th>Dato</th><th>Sag</th><th>Fejltype</th><th>Resultat</th><th>Afvigelse</th></tr></thead>
+      <tbody>${tl.map(x => { const c = tCase(x); return `<tr><td><button class="btn link" data-tilsyn-edit="${esc(x.id)}">${esc(x.nr)}</button></td><td class="num">${dk(x.dato)}</td><td>${c ? `<button class="btn link" data-goto="${c.id}">${esc(c.sagsnr)}</button>` : esc(x.sagsnr || "–")}</td>
+        <td>${esc(x.fejl)} · ${esc(FEJL[x.fejl]?.situation || "")}</td><td>${tResPill(x)}</td><td>${tilsynHarAfv(x, c) ? esc(x.afvStatus) : "–"}</td></tr>`; }).join("")}</tbody></table></div>`
+        : `<p class="hint" style="margin:0 0 8px">Der er ikke lavet tilsyn på ${esc(kode)}.</p>`) + `<button class="btn" id="j-tilsyn" style="margin-top:8px">Nyt tilsyn på ${esc(kode)}</button>`; },
     aarsag: () => { const byC = AARSAGER.map(x => [x, removed.filter(k => k.fjernet.aarsag === x).length]).filter(r => r[1]);
       const byT = KOMPONENTTYPER.map(tp => [tp.navn, removed.filter(k => k.type === tp.id).length]).filter(r => r[1]);
       return removed.length ? `<div class="cols2"><div><h3 class="sec-title">Udskiftninger pr. årsag</h3>${bars(byC, Math.max(...byC.map(r => r[1])))}</div>
@@ -778,6 +789,8 @@ function renderJunction(body, kode) {
   document.getElementById("j-back").addEventListener("click", () => { state.anlSel = null; render(); });
   body.querySelectorAll("[data-jtab]").forEach(b => b.addEventListener("click", () => { state.jtab = b.dataset.jtab; render(); }));
   document.getElementById("j-led")?.addEventListener("change", e => { state.jled = e.target.checked; render(); });
+  document.getElementById("j-tilsyn")?.addEventListener("click", () => openTilsyn({ ...newTilsynDraft(null), kryds: kode }));
+  bindTilsynLinks(body);
   bindJumps(body);
 }
 
@@ -818,17 +831,17 @@ function renderKomponenter(body) {
 function renderTilbud(body) {
   const tab = state.ttab || "poster", q = (state.tq || "").trim().toLowerCase();
   const poster = POSTER.filter(p => !q || `${p.nr} ${p.tekst}`.toLowerCase().includes(q));
-  const klasser = FEJLKATALOG.filter(f => !q || `${f.omraade} ${f.situation}`.toLowerCase().includes(q));
+  const klasser = FEJLKATALOG.filter(f => !q || `${f.id} ${f.omraade} ${f.situation} ${f.en?.situation || ""}`.toLowerCase().includes(q));
   const rows = tab === "poster"
     ? Object.entries(KATEGORIER).map(([k, navn]) => { const list = poster.filter(p => p.kategori === k); return list.length ? `<tr class="kommune-row"><td colspan="4">${esc(navn)}</td></tr>` + list.map(p => `<tr class="anl-row ${p.perSag ? "" : "done"}" data-tinfo="${p.nr}" tabindex="0" aria-expanded="${!!state.pinfo["t" + p.nr]}"><td class="num" style="white-space:nowrap">${p.nr}</td><td>${esc(p.tekst)}${p.perSag ? "" : ` <span class="tag">Ikke på servicesager</span>`}</td><td>${esc(p.enhed)}</td><td class="r num">${kr(p.pris)}</td></tr>${state.pinfo["t" + p.nr] ? `<tr class="subrow"><td colspan="4">${postInfoHtml(p.nr)}</td></tr>` : ""}`).join("") : ""; }).join("")
-    : klasser.map(f => `<tr><td>${esc(f.omraade)}</td><td>${esc(f.situation)}</td><td style="white-space:nowrap">${f.klasser.map(k => klasseNavn(k).replace(/^Klasse \d · /, "")).join(" / ")}</td></tr>`).join("");
+    : klasser.map(f => `<tr><td class="num">${f.id}</td><td>${esc(f.omraade)}</td><td>${esc(f.situation)}${f.en ? `<br><small class="hint" lang="en">${esc(f.en.situation)}</small>` : ""}</td><td style="white-space:nowrap">${f.kunTilsyn ? "Kun tilsyn" : f.klasser.map(k => klasseNavn(k).replace(/^Klasse \d · /, "")).join(" eller ")}</td></tr>`).join("");
   body.innerHTML = `
     <section class="card page-h">${ico("tag", true)}<div><div class="obj">Kontrakt</div><h1>${tab === "poster" ? "Tilbudsliste" : "Responstider"}</h1></div>
       <div class="act"><input type="search" id="t-q" placeholder="${tab === "poster" ? "Søg post eller ydelse" : "Søg fejlsituation"}" value="${esc(state.tq || "")}" aria-label="Søg" style="width:260px"></div></section>
     <section class="card">
       <div class="rtabs" role="tablist"><button role="tab" data-ttab="poster" aria-selected="${tab === "poster"}">Tilbudsliste (${POSTER.length})</button><button role="tab" data-ttab="appA" aria-selected="${tab === "appA"}">Responstider · Appendix A (${FEJLKATALOG.length})</button></div>
       <div class="tbl-wrap"><table>
-        <thead>${tab === "poster" ? `<tr><th>Post</th><th>Ydelse</th><th>Enhed</th><th class="r">Pris</th></tr>` : `<tr><th>Område</th><th>Fejlsituation</th><th>Frist</th></tr>`}</thead>
+        <thead>${tab === "poster" ? `<tr><th>Post</th><th>Ydelse</th><th>Enhed</th><th class="r">Pris</th></tr>` : `<tr><th>Nr.</th><th>Anlægsdel</th><th>Fejltype</th><th>Responstid</th></tr>`}</thead>
         <tbody>${rows || `<tr><td colspan="4" class="empty">Ingen resultater.</td></tr>`}</tbody>
       </table></div></section>`;
   const qi = document.getElementById("t-q");
@@ -936,8 +949,8 @@ function renderForm(vb) {
             <div class="field"><label for="f-siemens">Anmeldt til Siemens Customer Support? <span class="req">*</span></label><select id="f-siemens"><option value="">Vælg…</option>${SIEMENS.map(x => `<option>${x}</option>`).join("")}</select></div>
             <div class="field"><label for="f-siemens-ref">Siemens sagsnummer</label><input type="text" id="f-siemens-ref" placeholder="Hvis det er oplyst"></div>
           </div></div>
-        <div class="field"><label for="f-omr">Fejlområde (Appendix A) <span class="req" id="omr-req">*</span></label><select id="f-omr"><option value="">Vælg…</option>${OMRAADER.map(o => `<option>${esc(o)}</option>`).join("")}</select></div>
-        <div class="field" style="grid-column: span 2"><label for="f-sit">Fejlsituation <span class="req" id="sit-req">*</span></label><select id="f-sit"></select></div>
+        <div class="field"><label for="f-omr">Anlægsdel <span class="req" id="omr-req">*</span></label><select id="f-omr"><option value="">Vælg…</option>${OMRAADER.map(o => `<option>${esc(o)}</option>`).join("")}</select></div>
+        <div class="field" style="grid-column: span 2"><label for="f-sit">Fejltype (Appendix A) <span class="req" id="sit-req">*</span></label><select id="f-sit"></select></div>
         <div class="field wide"><span class="hint" id="klasse-info"></span></div>
         <div class="field wide"><label for="f-anmeldelse">Beskrivelse af anmeldelsen <span class="req">*</span></label><textarea id="f-anmeldelse" rows="2" ${ro}></textarea></div>
         ${fra?.filer?.length ? `<div class="field wide"><span class="lbl">Filer fra fejlmeldingen</span>${filesHtml(fra.filer)}</div>` : ""}
@@ -1080,14 +1093,14 @@ function renderUdsk() {
 // Failure situation list for the chosen area, and the class and deadlines it gives
 function renderFejl() {
   const sit = document.getElementById("f-sit"), omr = draft.fejl?.omraade || "";
-  sit.innerHTML = `<option value="">${omr ? "Vælg…" : "Vælg fejlområde først"}</option>` + FEJLKATALOG.filter(f => f.omraade === omr).map(f => `<option ${f.situation === draft.fejl?.situation ? "selected" : ""}>${esc(f.situation)}</option>`).join("");
+  sit.innerHTML = `<option value="">${omr ? "Vælg…" : "Vælg anlægsdel først"}</option>` + FEJLKATALOG.filter(f => f.omraade === omr && !f.kunTilsyn).map(f => `<option value="${f.id}" ${f.id === draft.fejl?.id ? "selected" : ""}>${f.id} · ${esc(f.situation)}</option>`).join("");
   sit.disabled = !omr;
   const eft = draft.type === "Eftersyn";
   document.getElementById("omr-req").hidden = eft; document.getElementById("sit-req").hidden = eft;
   const rt = responsTid(draft);
-  document.getElementById("klasse-info").innerHTML = eft && !rt ? "Fejlklassifikation er ikke påkrævet ved eftersyn." : rt
-    ? `<b>${rt.f.klasser.map(klasseNavn).join(" + ")}.</b> ${rt.respFrist ? `Arbejdet skal startes senest ${dkStamp(rt.respFrist)}` : "Frist efter aftale"}${rt.udbFrist ? ` og afsluttes senest ${dkStamp(rt.udbFrist)}` : ""}. Tabellen for fejl registreret ${rt.vindue === "nat" ? "01:00-05:00" : "05:00-01:00"} bruges.`
-    : "Vælg fejlområde og fejlsituation fra Appendix A. Fejlklassen bestemmer responstiden.";
+  document.getElementById("klasse-info").innerHTML = eft && !rt ? "Fejltype er ikke påkrævet ved eftersyn." : rt
+    ? `<b>${rt.f.klasser.map(klasseNavn).join(" eller ")}.</b> ${rt.respFrist ? `Arbejdet skal startes senest ${dkStamp(rt.respFrist)}${rt.flere ? " (strengeste klasse; bygherren kan vælge den anden ved tilsyn)" : ""}` : "Frist efter aftale"}.`
+    : "Vælg anlægsdel og fejltype fra Appendix A. Fejlklassen bestemmer responstiden.";
 }
 
 function currentDraftCase() {
@@ -1185,7 +1198,7 @@ function bindForm() {
   });
   document.getElementById("mbar-go")?.addEventListener("click", () => { state.tried = true; const { first } = preCheck(); if (first) jumpTo(first); });
   const map = { "f-levref": v => draft.levRef = v, "f-anlaeg": v => draft.anlaeg = v, "f-dato": v => draft.dato = parseDk(v), "f-tid": v => draft.tid = v, "f-anm-type": v => draft.anmelder.type = v, "f-anm-navn": v => draft.anmelder.navn = v, "f-anm-ref": v => draft.anmelder.ref = v, "f-siemens": v => draft.anmelder.siemens = v, "f-siemens-ref": v => draft.anmelder.siemensRef = v, "f-anmeldelse": v => draft.anmeldelse = v, "f-arbejde": v => draft.arbejde = v, "f-tekniker": v => draft.tekniker = v, "f-svar": v => draft.svar = v, "f-start-d": () => draft.start = dtValue("f-start"), "f-start-t": () => draft.start = dtValue("f-start"), "f-slut-d": () => draft.slut = dtValue("f-slut"), "f-slut-t": () => draft.slut = dtValue("f-slut"),
-    "f-omr": v => { draft.fejl = v ? { omraade: v, situation: "" } : null; renderFejl(); }, "f-sit": v => { draft.fejl.situation = v; renderFejl(); } };
+    "f-omr": v => { draft.fejl = v ? { omraade: v, id: "" } : null; renderFejl(); }, "f-sit": v => { draft.fejl = { omraade: draft.fejl.omraade, id: v, situation: FEJL[v]?.situation || "" }; renderFejl(); } };
   f.addEventListener("input", e => {
     const t = e.target;
     if (map[t.id]) { map[t.id](t.value); if (t.id === "f-anlaeg") { draft.udskiftninger.forEach(u => u.fjern = ""); draft.linjer.forEach(l => { l.dok = {}; }); renderUdsk(); renderLines(); } preCheck(); return; }
@@ -1292,6 +1305,500 @@ function bindForm() {
   });
 }
 
+// ---------- INSPECTION (tilsyn) ----------
+// The Employer's check of ITS' repair, done on a phone on site. Inspections and photos are kept on the device
+// until they reach the server, so an inspection in a place without network is not lost.
+let tilsyn = [];
+const KEY_T = "signalservice-tilsyn-v1";
+const tUid = () => `t-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+// IndexedDB with a memory fallback (private windows and some previews have no IndexedDB)
+const tdb = { db: null, mem: { fotos: new Map(), udbakke: new Map() }, ok: true };
+function tdbOpen() {
+  return new Promise((ok, bad) => {
+    if (tdb.db) return ok(tdb.db);
+    let o; try { o = indexedDB.open("signalservice-tilsyn", 1); } catch (e) { return bad(e); }
+    o.onupgradeneeded = () => { o.result.createObjectStore("fotos", { keyPath: "id" }); o.result.createObjectStore("udbakke", { keyPath: "id" }); };
+    o.onsuccess = () => { tdb.db = o.result; tdb.db.onclose = () => { tdb.db = null; }; ok(tdb.db); };
+    o.onerror = () => bad(o.error); o.onblocked = () => bad(new Error("blocked"));
+  });
+}
+async function tdbDo(name, mode, fn) {
+  if (tdb.ok) try {
+    const db = await tdbOpen();
+    return await new Promise((ok, bad) => { const tx = db.transaction(name, mode), r = fn(tx.objectStore(name)); tx.oncomplete = () => ok(r?.result); tx.onerror = () => bad(tx.error); tx.onabort = () => bad(tx.error); });
+  } catch (e) { tdb.ok = false; tdb.db = null; }
+  const m = tdb.mem[name];
+  return fn({ put: v => (m.set(v.id, v), { result: v.id }), get: k => ({ result: m.get(k) }), getAll: () => ({ result: [...m.values()] }), delete: k => (m.delete(k), { result: undefined }) }).result;
+}
+const tPut = (n, v) => tdbDo(n, "readwrite", s => s.put(v));
+const tGet = (n, k) => tdbDo(n, "readonly", s => s.get(k));
+const tAll = n => tdbDo(n, "readonly", s => s.getAll());
+const tDel = (n, k) => tdbDo(n, "readwrite", s => s.delete(k));
+
+// Photos: made smaller on the device (longest side 1600 px), kept locally as "lf-…" until uploaded
+const fotoUrls = new Map();
+const loadImg = src => new Promise((ok, bad) => { const i = new Image(); i.onload = () => ok(i); i.onerror = bad; i.src = src; });
+async function nytFoto(file) {
+  const id = "lf-" + tUid().slice(2), name = (file.name || "foto").replace(/\.[^.]+$/, "") + ".jpg";
+  let blob = file, w = 0, h = 0;
+  try {
+    const url = URL.createObjectURL(file), img = await loadImg(url); URL.revokeObjectURL(url);
+    const k = Math.min(1, 1600 / Math.max(img.width, img.height)); w = Math.round(img.width * k); h = Math.round(img.height * k);
+    const cv = Object.assign(document.createElement("canvas"), { width: w, height: h }); cv.getContext("2d").drawImage(img, 0, 0, w, h);
+    blob = await new Promise(ok => cv.toBlob(ok, "image/jpeg", 0.82)) || file;
+  } catch (e) { /* not a picture the browser can draw: keep the original */ }
+  await tPut("fotos", { id, blob, w, h, name });
+  return { id, name };
+}
+async function fotoUrl(ref) {
+  if (!ref?.id) return null;
+  if (fotoUrls.has(ref.id)) return fotoUrls.get(ref.id);
+  let url = null;
+  if (String(ref.id).startsWith("lf-")) { const r = await tGet("fotos", ref.id); if (r?.blob) url = URL.createObjectURL(r.blob); }
+  else if (store.mode === "server") url = `api/files/${encodeURIComponent(ref.id)}`;
+  if (url) fotoUrls.set(ref.id, url);
+  return url;
+}
+function hydrateFotos(root) { root.querySelectorAll("img[data-foto]").forEach(async im => { const u = await fotoUrl({ id: im.dataset.foto }); if (u) im.src = u; else im.closest(".tfoto")?.classList.add("nofoto"); }); }
+
+const tCase = t => t?.sag ? cases.find(c => c.id === t.sag) || null : null;
+const tilsynFor = c => tilsyn.filter(t => t.sag === c.id).sort((a, b) => b.oprettet.localeCompare(a.oprettet));
+// Inspection state of a case for the header and the case list
+function tilsynChip(c, kort) {
+  const list = tilsynFor(c);
+  if (!list.length) return c.status === "afventer" ? `<span class="pill tmangler">Mangler tilsyn</span>` : "";
+  if (kort) return list.some(t => tilsynHarAfv(t, c)) ? `<span class="pill late">Tilsyn: afvigelse</span>` : "";
+  const t = list[0], r = tilsynHarAfv(t, c) ? "Afvigelse" : tilsynResultat(t);
+  return `<span class="pill ${r === "Godkendt" ? "gar-on" : r === "Afvigelse" ? "late" : ""}">Tilsyn: ${r}</span>`;
+}
+const upsertT = t => { const i = tilsyn.findIndex(x => x.id === t.id); if (i >= 0) tilsyn[i] = t; else tilsyn.push(t); };
+const tResPill = t => { const r = tilsynResultat(t), sent = tilsynFrister(t, tCase(t))?.sent; return `<span class="pill ${r === "Godkendt" && !sent ? "gar-on" : r === "Afvigelse" || sent ? "late" : ""}">${r === "Godkendt" && sent ? "Frist overskredet" : r}</span>`; };
+
+// Saving: in the prototype straight into this browser; on the server through a queue on the device
+const tilsynStore = {
+  venter: 0, busy: false,
+  who() { return { navn: store.user?.name || "Bygherre" }; },
+  async save(form, c) {
+    const { _venter, _fejl, omr, ...d } = form; d.newId = d.newId || d.id;
+    const r = saveTilsyn(tilsyn, d, c, this.who());
+    if (r.error) throw new ApiError(r.error);
+    if (r.klasse && c) c.klasse = r.klasse;
+    if (store.mode === "local") { upsertT(r.tilsyn); save(); return r.tilsyn; }
+    // "ny": the inspection has not reached the server yet, so it can be deleted on the device alone
+    const prev = await tGet("udbakke", r.tilsyn.id), ny = prev ? !!prev.ny : !tilsyn.some(x => x.id === r.tilsyn.id);
+    await tPut("udbakke", { id: r.tilsyn.id, ny, d: JSON.parse(JSON.stringify({ ...d, sag: c ? c.id : null })), tid: nowStamp() });
+    upsertT({ ...r.tilsyn, _venter: true });
+    await this.count(); this.sync();
+    return r.tilsyn;
+  },
+  async remove(t) {
+    if (store.mode === "local") { tilsyn = tilsyn.filter(x => x.id !== t.id); save(); return; }
+    const q = await tGet("udbakke", t.id);
+    if (!q?.ny) try { await api("POST", `api/tilsyn/${encodeURIComponent(t.id)}/delete`, {}); } catch (e) { if (!(q && e.status === 404)) throw e; }
+    if (q) await tDel("udbakke", t.id);
+    tilsyn = tilsyn.filter(x => x.id !== t.id); await this.count();
+  },
+  async count() { try { this.venter = store.mode === "server" ? (await tAll("udbakke")).length : 0; } catch (e) { this.venter = 0; } },
+  // Inspections made while offline are re-applied on top of what the server returns
+  async overlay() {
+    if (store.mode !== "server") return;
+    for (const it of await tAll("udbakke")) { const c = it.d.sag ? cases.find(x => x.id === it.d.sag) : null; const r = saveTilsyn(tilsyn, it.d, c, this.who()); if (r.tilsyn) upsertT({ ...r.tilsyn, _venter: true, _fejl: it.fejl || "" }); }
+    await this.count();
+  },
+  async sync() {
+    if (this.busy || store.mode !== "server" || !store.user) return;
+    this.busy = true; let sent = 0;
+    try {
+      for (const it of await tAll("udbakke")) {
+        if (it.fejl) continue;
+        try {
+          for (const f of it.d.fotos || []) {
+            if (!String(f.id).startsWith("lf-")) continue;
+            const rec = await tGet("fotos", f.id); if (!rec) continue;
+            const j = await api("POST", "api/files", { name: f.name, type: rec.blob.type || "image/jpeg", data: await readBase64(rec.blob) });
+            const lid = f.id; f.id = j.id; f.name = j.name; await tPut("udbakke", it);
+            if (fotoUrls.has(lid)) fotoUrls.set(j.id, fotoUrls.get(lid));
+            await tDel("fotos", lid);
+          }
+          await api("POST", "api/tilsyn", { draft: it.d });
+          await tDel("udbakke", it.id); sent++;
+        } catch (e) {
+          if (!(e instanceof ApiError) || e.status === 401) throw e;
+          // the server refused it (e.g. the case was removed): keep it, say why, and do not retry
+          it.fejl = e.message; await tPut("udbakke", it); toast(`Tilsynet kunne ikke gemmes på serveren: ${e.message}`);
+        }
+      }
+    } catch (e) { /* no network: try again later */ }
+    finally {
+      this.busy = false;
+      if (sent) { try { await store.load(); } catch (e) {} toast(sent === 1 ? "Et tilsyn er sendt til serveren." : `${sent} tilsyn er sendt til serveren.`); render(); }
+      else { await this.count(); }
+    }
+  },
+};
+window.addEventListener("online", () => tilsynStore.sync());
+setInterval(() => { if (tilsynStore.venter) tilsynStore.sync(); }, 30000);
+
+// ---------- INSPECTION SCREENS ----------
+function newTilsynDraft(c) {
+  const d = { newId: tUid(), sag: c ? c.id : null, kryds: c ? c.anlaeg : "", sagsnr: c ? c.sagsnr : "", dato: TODAY, komponent: "", omr: "", fejl: "", klasse: c?.klasse || "", metode: METODER[0],
+    checks: [], anmeldt: "", start: "", slut: "", aftalt: false, note: "", fotos: [], afvStatus: "Åben", lukket: "" };
+  if (c) {
+    const f = normFejl(c.fejl); if (f) { d.fejl = f.id; d.omr = f.omraade; }
+    const reg = register(cases, c);
+    d.komponent = (c.udskiftninger || []).map(u => reg.get(u.fjern)?.pos || "").filter(Boolean).join("; ");
+  }
+  return d;
+}
+const editTilsynDraft = t => ({ ...JSON.parse(JSON.stringify(t)), omr: FEJL[t.fejl]?.omraade || "" });
+function openTilsyn(d) { state.tv = { ...state.tv, view: "form", d, gemt: false, slet: false, err: "" }; state.tab = "tilsyn"; render(); window.scrollTo(0, 0); }
+
+function renderTilsyn(body) {
+  if (state.tv.view === "form" && state.tv.d) return renderTilsynForm(body);
+  const tv = state.tv, q = (tv.q || "").trim().toLowerCase();
+  const mangler = cases.filter(c => c.status === "afventer" && !tilsynFor(c).length).sort((a, b) => a.dato.localeCompare(b.dato));
+  const match = t => !q || [t.nr, t.kryds, ANL[t.kryds]?.navn, t.sagsnr, t.komponent, FEJL[t.fejl]?.situation, t.note].join(" ").toLowerCase().includes(q);
+  const filt = { alle: () => true, afv: t => tilsynHarAfv(t, tCase(t)), aabne: t => tilsynAaben(t, tCase(t)), venter: t => t._venter }[tv.filter || "alle"];
+  const list = tilsyn.filter(t => filt(t) && match(t)).sort((a, b) => b.dato.localeCompare(a.dato) || b.nr.localeCompare(a.nr));
+  const aabne = tilsyn.filter(t => tilsynAaben(t, tCase(t))).length;
+  body.innerHTML = `
+    <section class="card page-h">${ico("check", true)}<div><div class="obj">Tilsyn</div><h1>Kontrol af ITS' arbejde</h1></div>
+      <div class="act"><button class="btn primary" id="t-ny">Nyt tilsyn uden sag</button></div></section>
+    ${tilsynStore.venter ? `<div class="note warn-note"><b>${tilsynStore.venter} ${tilsynStore.venter === 1 ? "tilsyn venter" : "tilsyn venter"} på at blive sendt.</b> De ligger på denne enhed og sendes automatisk, når der er forbindelse. <button class="btn small" id="t-sync">Send nu</button></div>` : ""}
+    <div class="tcols">
+      <section class="card"><div class="card-h">${ico("case")}<h2>Til kontrol uden tilsyn</h2><span class="meta">${mangler.length} ${mangler.length === 1 ? "sag" : "sager"}</span></div>
+        ${mangler.length ? `<ul class="tlist">${mangler.map(c => `<li><div><b>${esc(c.sagsnr)}</b> · ${esc(c.anlaeg)} ${esc(ANL[c.anlaeg]?.navn || "")}<small>${c.fejl ? `${esc(c.fejl.id)} · ${esc(c.fejl.situation)}` : esc(c.type)} · ${dk(c.dato)}</small></div><button class="btn small" data-tilsyn-ny="${esc(c.id)}">Lav tilsyn</button></li>`).join("")}</ul>`
+          : `<p class="hint" style="margin:12px 16px">Alle sager til kontrol har et tilsyn.</p>`}</section>
+      <section class="card"><div class="card-h">${ico("check")}<h2>Tilsyn</h2><span class="meta">${tilsyn.length} i alt · ${aabne} ${aabne === 1 ? "åben afvigelse" : "åbne afvigelser"}</span></div>
+        <div class="row" style="padding:10px 16px 0">
+          <select id="t-filter" aria-label="Vis" style="width:auto">${[["alle", "Alle tilsyn"], ["afv", "Med afvigelse"], ["aabne", "Åbne afvigelser"], ["venter", "Venter på at blive sendt"]].map(([k, l]) => `<option value="${k}" ${k === (tv.filter || "alle") ? "selected" : ""}>${l}</option>`).join("")}</select>
+          <input type="search" id="t-q" placeholder="Søg kryds, sag eller tekst" value="${esc(tv.q || "")}" aria-label="Søg i tilsyn" style="flex:1;min-width:160px"></div>
+        ${list.length ? `<ul class="tlist">${list.map(t => { const c = tCase(t), afv = tilsynAfvigelser(t, c); return `<li class="tl-click" data-tilsyn-edit="${esc(t.id)}" tabindex="0"><div><b>${esc(t.kryds)} ${esc(ANL[t.kryds]?.navn || "")}</b><small>${esc(t.nr)} · ${dk(t.dato)}${t.sagsnr ? ` · ${esc(t.sagsnr)}` : ""} · ${esc(t.fejl)} ${esc(FEJL[t.fejl]?.situation || "")}</small>
+            ${afv.length ? `<small class="afvtxt">${afv.map(esc).join(" · ")}</small>` : ""}</div>
+            <div class="tl-r">${tResPill(t)}${tilsynHarAfv(t, c) ? `<span class="pill ${t.afvStatus === "Lukket" ? "gar-on" : ""}">${esc(t.afvStatus)}</span>` : ""}${t._venter ? `<span class="pill">${t._fejl ? "Fejl ved afsendelse" : "Venter på net"}</span>` : ""}${t.fotos?.length ? `<span class="pill">${t.fotos.length} foto${t.fotos.length > 1 ? "s" : ""}</span>` : ""}</div></li>`; }).join("")}</ul>`
+          : `<p class="hint" style="margin:12px 16px">Ingen tilsyn matcher.</p>`}</section>
+    </div>
+    <section class="card" style="margin-top:12px"><div class="card-h">${ico("sheet")}<h2>Eksportér til Excel</h2><span class="meta">Samme rapport som tilsynsappen: oversigt, tilsynslog, afvigelser, fotos og kontrolpunkter</span></div>
+      <div class="card-b"><div class="fgrid">
+        <div class="field"><label for="t-fra-d">Fra</label>${d24("t-fra-d", tv.fra || addMonths(TODAY, -1))}</div>
+        <div class="field"><label for="t-til-d">Til</label>${d24("t-til-d", tv.til || TODAY)}</div>
+        <div class="field"><span class="lbl">&nbsp;</span><button class="btn primary" id="t-xlsx" style="justify-self:start">Hent Excel-rapport</button></div></div></div></section>`;
+  const qi = document.getElementById("t-q");
+  qi.addEventListener("input", () => { tv.q = qi.value; renderTilsyn(body); const n = document.getElementById("t-q"); n.focus(); n.setSelectionRange(n.value.length, n.value.length); });
+  document.getElementById("t-filter").addEventListener("change", e => { tv.filter = e.target.value; render(); });
+  document.getElementById("t-ny").addEventListener("click", () => openTilsyn(newTilsynDraft(null)));
+  document.getElementById("t-sync")?.addEventListener("click", () => tilsynStore.sync());
+  document.getElementById("t-xlsx").addEventListener("click", async e => {
+    const fra = parseDk(document.getElementById("t-fra-d").value), til = parseDk(document.getElementById("t-til-d").value);
+    if (!fra || !til || fra > til) return toast("Skriv en gyldig periode (dd.mm.åååå).");
+    tv.fra = fra; tv.til = til; e.target.disabled = true; e.target.textContent = "Laver rapporten …";
+    try { await tilsynExcel(fra, til); } catch (x) { toast(x.message || "Rapporten kunne ikke laves."); }
+    finally { e.target.disabled = false; e.target.textContent = "Hent Excel-rapport"; }
+  });
+  bindTilsynLinks(body);
+}
+
+function renderTilsynForm(body) {
+  const tv = state.tv, d = tv.d, c = d.sag ? cases.find(x => x.id === d.sag) : null, f = FEJL[d.fejl];
+  if (f && d.checks.length !== f.checks.length) d.checks = f.checks.map((t, i) => ({ t, s: d.checks[i]?.s || "" }));
+  const fr = f ? tilsynFrister(d, c) : null, res = f ? tilsynResultat(d) : "", harAfv = f && tilsynHarAfv(d, c);
+  const saved = d.id ? tilsyn.find(t => t.id === d.id) : null, a = ANL[c ? c.anlaeg : d.kryds];
+  const farve = a && MALING_KOMMUNER.includes(a.kommune) ? `${a.kommune} har krav om malet udstyr (RAL). Tjek, at udskiftede dele har den rigtige farve.` : "";
+  const ti = tilsynTider(d, c);
+  const tidFelter = c ? `<dl class="fields">
+      <div><dt>${c.anm ? "Fejlmeldt i AAMS" : "Fejl registreret"}</dt><dd>${ti.reg ? dkStamp(ti.reg) : "–"}</dd></div><div><dt>Arbejde startet</dt><dd>${ti.start ? dkStamp(ti.start) : "–"}</dd></div>
+      <div><dt>Arbejde afsluttet</dt><dd>${ti.slut ? dkStamp(ti.slut) : "–"}</dd></div><div><dt>Tiderne</dt><dd class="hint">kommer fra ITS' sag</dd></div></dl>`
+    : `<div class="fgrid">
+      <div class="field"><label for="tf-anm-d">Fejl anmeldt</label>${dt24("tf-anm", d.anmeldt)}</div>
+      <div class="field"><label for="tf-start-d">Arbejde påbegyndt på stedet</label>${dt24("tf-start", d.start)}</div>
+      <div class="field"><label for="tf-slut-d">Arbejde afsluttet</label>${dt24("tf-slut", d.slut)}</div></div>`;
+  body.innerHTML = `<form class="tform" id="tform" novalidate>
+    <div class="row" style="justify-content:space-between"><button type="button" class="btn link" id="tf-back">← Alle tilsyn</button>${saved ? `<span class="hint">${esc(saved.nr)} · oprettet af ${esc(saved.af || "")} ${dkStamp(saved.oprettet)}</span>` : ""}</div>
+    ${tv.gemt ? `<div class="ready" role="status">Tilsynet er gemt${saved?._venter ? " på enheden og sendes, når der er forbindelse" : ""}.</div>` : ""}
+    ${tv.err ? `<div class="ferr box" role="alert">${esc(tv.err)}</div>` : ""}
+    <section class="card"><div class="card-h">${ico("pin")}<h2>${c ? `Sag ${esc(c.sagsnr)}` : "Hvor og hvad"}</h2>${c ? `<button type="button" class="btn small" data-goto="${esc(c.id)}">Åbn sagen</button>` : ""}</div><div class="card-b">
+      ${c ? `<p style="margin:0 0 8px"><b>${esc(c.anlaeg)} ${esc(ANL[c.anlaeg]?.navn || "")}</b> · ${esc(myndighed(c.anlaeg))}<br><span class="hint">${esc(c.arbejde)}</span></p>` : ""}
+      <div class="fgrid">
+        <div class="field"><label for="tf-dato">Tilsynsdato</label>${d24("tf-dato", d.dato)}</div>
+        ${c ? "" : `<div class="field"><label for="tf-kryds">Kryds <span class="req">*</span></label><select id="tf-kryds"><option value="">Vælg kryds…</option>${KOMMUNER.map(k => `<optgroup label="${esc(k)}">${ANLAEG.filter(x => x.kommune === k).map(x => `<option value="${esc(x.kode)}" ${x.kode === d.kryds ? "selected" : ""}>${esc(x.kode)} – ${esc(x.navn)}</option>`).join("")}</optgroup>`).join("")}</select></div>
+        <div class="field"><label for="tf-sagsnr">ITS sagsnr.</label><input type="text" id="tf-sagsnr" value="${esc(d.sagsnr)}" placeholder="Hvis der er en"></div>`}
+        <div class="field wide"><label for="tf-komp">Komponent (mast, signalgruppe, detektor)</label><input type="text" id="tf-komp" value="${esc(d.komponent)}" placeholder="Fx Mast 1.1 · trykknap FL"></div>
+      </div>
+      ${farve ? `<div class="note" style="margin:8px 0 0">${esc(farve)}</div>` : ""}
+    </div></section>
+    <section class="card"><div class="card-h">${ico("tag")}<h2>Hvad har ITS udbedret?</h2></div><div class="card-b">
+      <div class="fgrid">
+        <div class="field"><label for="tf-omr">Anlægsdel <span class="req">*</span></label><select id="tf-omr"><option value="">Vælg…</option>${OMRAADER_TILSYN.map(o => `<option ${o === d.omr ? "selected" : ""}>${esc(o)}</option>`).join("")}</select></div>
+        <div class="field wide"><label for="tf-fejl">Fejltype <span class="req">*</span></label><select id="tf-fejl" ${d.omr ? "" : "disabled"}><option value="">${d.omr ? "Vælg…" : "Vælg anlægsdel først"}</option>${FEJLKATALOG.filter(x => x.omraade === d.omr).map(x => `<option value="${x.id}" ${x.id === d.fejl ? "selected" : ""}>${x.id} · ${esc(x.situation)}${x.kunTilsyn ? " (ikke i Appendix A)" : ""}</option>`).join("")}</select></div>
+        ${fr && fr.tal.length > 1 ? `<div class="field wide"><label for="tf-klasse">${fr.fri ? "Fejlklasse (valgfri)" : "Hvilken fejlklasse gælder for denne sag?"}</label><select id="tf-klasse">${fr.fri ? `<option value="">Ingen frist</option>` : ""}${fr.tal.map(k => `<option value="${k}" ${k === fr.klasse ? "selected" : ""}>${klasseNavn(k)}</option>`).join("")}</select>
+          <span class="hint">${fr.fri ? "Fejltypen står ikke i Appendix A. Vælg en klasse, hvis der er aftalt en frist." : `Fejltypen har to klasser i Appendix A. Den strengeste gælder, indtil du vælger en anden.${c ? " Valget gælder også sagens responstid." : ""}`}</span></div>` : ""}
+      </div>
+      ${f?.en ? `<p class="hint" lang="en" style="margin:4px 0 0">Appendix A: ${esc(f.en.omraade)} · ${esc(f.en.situation)}</p>` : ""}
+    </div></section>
+    ${f ? `<section class="card"><div class="card-h">${ico("check")}<h2>Kontrolpunkter</h2><span class="meta">${tilsynResultatPill(res)}</span></div><div class="card-b">
+      ${f.tip ? `<p class="tip"><b>Husk:</b> ${esc(f.tip)}</p>` : ""}
+      ${d.checks.map((ck, i) => `<div class="tcheck"><p>${esc(ck.t)}</p><div class="tri" role="group" aria-label="${esc(ck.t)}">${Object.entries(CHECK_STATUS).map(([s, l]) => `<button type="button" data-tri="${i}" data-s="${s}" aria-pressed="${ck.s === s}" class="tri-${s}">${l}</button>`).join("")}</div></div>`).join("")}
+      <div class="fgrid" style="margin-top:8px"><div class="field"><label for="tf-metode">Kontrolmetode</label><select id="tf-metode">${METODER.map(m => `<option ${m === d.metode ? "selected" : ""}>${esc(m)}</option>`).join("")}</select></div></div>
+    </div></section>` : ""}
+    <section class="card"><div class="card-h">${ico("decision")}<h2>Responstid</h2>${c ? "" : `<span class="meta">valgfrit</span>`}</div><div class="card-b">
+      ${tidFelter}
+      ${fr?.aftale ? `<label class="row" style="margin-top:8px"><input type="checkbox" id="tf-aftalt" ${d.aftalt ? "checked" : ""}> Der er aftalt en anden frist med ITS</label>` : ""}
+      ${fr?.respFrist ? `<div class="tfrist"><div><span>Responsfrist: <b>${dkStamp(fr.respFrist)}</b> <small class="hint">(${klasseNavn(fr.klasse)})</small></span>${fristPill(fr.resp)}</div>
+        <div><span>Afsluttet inden for responstiden</span>${fristPill(fr.faerdig)}</div>
+        <p class="hint" style="margin:0">Kræves kun ved fejl til fare eller med påvirkning af letbaneprioriteringen. Gjaldt det her, så marker det som afvigelse.</p></div>`
+        : fr ? `<p class="hint" style="margin:8px 0 0">${fr.klasse ? "Skriv tidspunkterne, så beregnes responsfristen." : "Ingen frist for denne fejltype."}</p>` : ""}
+    </div></section>
+    <section class="card"><div class="card-h">${ico("form")}<h2>Fotos og bemærkning</h2></div><div class="card-b">
+      ${d.fotos.length ? `<div class="tfotos">${d.fotos.map((p, i) => `<div class="tfoto"><img data-foto="${esc(p.id || "")}" alt="Foto ${i + 1}"><span>${esc(p.name)}</span><button type="button" data-delfoto="${i}" aria-label="Fjern foto ${i + 1}">×</button></div>`).join("")}</div>` : ""}
+      <label class="filebtn"><input type="file" id="tf-foto" accept="image/*" multiple><span>Tag foto eller vælg billede</span></label>
+      <div class="field" style="margin-top:10px"><label for="tf-note">Bemærkning</label><textarea id="tf-note" rows="3" placeholder="Hvad så du? Hvad mangler?">${esc(d.note)}</textarea></div>
+      ${harAfv ? `<div class="fgrid" style="margin-top:8px"><div class="field"><label for="tf-status">Status på afvigelsen</label><select id="tf-status">${AFV_STATUS.map(s => `<option ${s === d.afvStatus ? "selected" : ""}>${s}</option>`).join("")}</select></div>
+        ${d.afvStatus === "Lukket" ? `<div class="field"><label for="tf-lukket">Lukket dato</label>${d24("tf-lukket", d.lukket || TODAY)}</div>` : ""}</div>` : ""}
+    </div></section>
+    <div class="card tactions">
+      <button type="submit" class="btn primary">${saved ? "Gem ændringer" : "Gem tilsyn"}</button>
+      ${saved && harAfv && c && c.status === "afventer" ? `<button type="button" class="btn" data-tilsyn-retur="${esc(saved.id)}">Send retur til ITS med afvigelsen</button>` : ""}
+      ${saved && harAfv && !saved.fejlmelding && !f?.kunTilsyn ? `<button type="button" class="btn" id="tf-fejlmeld" ${saved._venter ? "disabled title=\"Tilsynet skal først sendes til serveren\"" : ""}>Opret fejlmelding til ITS</button>` : ""}
+      ${saved?.fejlmelding ? `<span class="hint">Fejlmelding ${esc(reports.find(r => r.id === saved.fejlmelding)?.nr || "")} er oprettet.</span>` : ""}
+      ${saved ? `<button type="button" class="btn ${tv.slet ? "stop" : "link"}" id="tf-slet" style="margin-left:auto">${tv.slet ? "Tryk igen for at slette" : "Slet tilsyn"}</button>` : `<button type="button" class="btn link" id="tf-cancel">Annullér</button>`}
+    </div>
+  </form>`;
+  hydrateFotos(body); bindJumps(body); bindTilsynLinks(body);
+  const form = document.getElementById("tform"), y = () => window.scrollY;
+  const again = () => { const sy = y(); tv.gemt = false; tv.err = ""; renderTilsynForm(body); window.scrollTo(0, sy); };
+  const val = id => document.getElementById(id)?.value ?? "";
+  // text fields update the draft without redrawing, so typing is not interrupted
+  form.addEventListener("input", e => {
+    const id = e.target.id;
+    if (id === "tf-sagsnr") d.sagsnr = e.target.value; if (id === "tf-komp") d.komponent = e.target.value; if (id === "tf-note") d.note = e.target.value;
+    if (id === "tf-dato") d.dato = parseDk(e.target.value) || d.dato;
+    if (/^tf-(anm|start|slut)-/.test(id)) { d.anmeldt = dtValue("tf-anm"); d.start = dtValue("tf-start"); d.slut = dtValue("tf-slut"); }
+    if (id === "tf-lukket") d.lukket = parseDk(e.target.value);
+  });
+  form.addEventListener("change", async e => {
+    const id = e.target.id;
+    if (id === "tf-kryds") { d.kryds = e.target.value; return again(); }
+    if (id === "tf-omr") { d.omr = e.target.value; d.fejl = ""; d.checks = []; d.klasse = ""; return again(); }
+    if (id === "tf-fejl") { d.fejl = e.target.value; d.checks = []; d.klasse = ""; return again(); }
+    if (id === "tf-klasse") { d.klasse = e.target.value; return again(); }
+    if (id === "tf-metode") d.metode = e.target.value;
+    if (id === "tf-aftalt") { d.aftalt = e.target.checked; return again(); }
+    if (id === "tf-status") { d.afvStatus = e.target.value; if (d.afvStatus === "Lukket" && !d.lukket) d.lukket = TODAY; return again(); }
+    if (/^tf-(anm|start|slut)-/.test(id)) { d.anmeldt = dtValue("tf-anm"); d.start = dtValue("tf-start"); d.slut = dtValue("tf-slut"); return again(); }
+    if (id === "tf-foto") {
+      const files = [...e.target.files]; e.target.value = "";
+      for (const file of files) { try { d.fotos.push(await nytFoto(file)); } catch (x) { toast(`${file.name} kunne ikke gemmes.`); } }
+      return again();
+    }
+  });
+  form.addEventListener("click", e => {
+    const tri = e.target.closest("[data-tri]");
+    if (tri) { const ck = d.checks[+tri.dataset.tri]; ck.s = ck.s === tri.dataset.s ? "" : tri.dataset.s; return again(); }
+    const df = e.target.closest("[data-delfoto]");
+    if (df) { d.fotos.splice(+df.dataset.delfoto, 1); return again(); }
+  });
+  document.getElementById("tf-back").addEventListener("click", () => { tv.view = "liste"; tv.d = null; render(); window.scrollTo(0, 0); });
+  document.getElementById("tf-cancel")?.addEventListener("click", () => { tv.view = "liste"; tv.d = null; render(); });
+  document.getElementById("tf-slet")?.addEventListener("click", async () => {
+    if (!tv.slet) { tv.slet = true; return again(); }
+    try { await tilsynStore.remove(saved); toast(`Tilsyn ${saved.nr} er slettet.`); tv.view = "liste"; tv.d = null; render(); } catch (x) { tv.err = x.message; again(); }
+  });
+  document.getElementById("tf-fejlmeld")?.addEventListener("click", async ev => {
+    ev.target.disabled = true;
+    try { const r = await fejlmeldingFraTilsyn(saved); toast(`Fejlmelding ${r.nr} er sendt til ITS Teknik.`); tv.d = editTilsynDraft(tilsyn.find(t => t.id === saved.id) || saved); again(); }
+    catch (x) { ev.target.disabled = false; tv.err = x.message; again(); }
+  });
+  form.addEventListener("submit", async e => {
+    e.preventDefault();
+    d.dato = parseDk(val("tf-dato")) || d.dato;
+    try {
+      const t = await tilsynStore.save(d, c);
+      tv.d = editTilsynDraft(tilsyn.find(x => x.id === t.id) || t); tv.gemt = true; tv.slet = false; tv.err = "";
+      toast(`Tilsyn ${t.nr} er gemt.`); renderTilsynForm(body); window.scrollTo(0, 0);
+    } catch (x) { tv.err = x.message; again(); window.scrollTo(0, 0); }
+  });
+}
+const tilsynResultatPill = r => `<span class="pill ${r === "Godkendt" ? "gar-on" : r === "Afvigelse" ? "late" : ""}">${r || "Ikke færdig"}</span>`;
+const fristPill = txt => `<span class="pill ${txt === "Overholdt" || txt === "Ja" ? "gar-on" : /^(Overskredet|Nej)/.test(txt) ? "late" : ""}">${esc(txt)}</span>`;
+
+// A deviation found at inspection can be reported to ITS as a new fault report
+async function fejlmeldingFraTilsyn(t) {
+  const c = tCase(t), afv = tilsynAfvigelser(t, c);
+  const beskrivelse = [`Fundet ved tilsyn ${t.nr} ${dk(t.dato)}${t.sagsnr ? ` (sag ${t.sagsnr})` : ""}.`, ...afv.map(x => `- ${x}`), t.note].filter(Boolean).join("\n");
+  const r = await store.createReport({ anlaeg: t.kryds, lokalitet: t.komponent, fejl: { id: t.fejl }, observeret: t.oprettet, beskrivelse, kontakt: { navn: tilsynStore.who().navn, tlf: "" }, filer: (t.fotos || []).map(f => ({ ...f })), fraTilsyn: t.id });
+  if (store.mode === "local") { const x = tilsyn.find(y => y.id === t.id); if (x) { x.fejlmelding = r.id; if (x.afvStatus === "Åben") x.afvStatus = "Meldt til ITS"; save(); } }
+  return r;
+}
+// From a case with a deviation: open the decision with the message and photos filled in
+function returForTilsyn(t) {
+  const c = tCase(t); if (!c) return;
+  if (t._venter) return toast("Tilsynet ligger kun på denne enhed endnu. Det sendes, når der er forbindelse, og så kan du sende sagen retur med det.");
+  const dec = decFor(c);
+  dec.msg = [`Tilsyn ${t.nr} den ${dk(t.dato)} har fundet afvigelser:`, ...tilsynAfvigelser(t, c).map(x => `- ${x}`), t.note ? `Bemærkning: ${t.note}` : ""].filter(Boolean).join("\n");
+  dec.filer = (t.fotos || []).map(f => ({ ...f })); dec.confirm = null; dec.err = "";
+  state.tab = "sager"; reveal(c); render();
+  setTimeout(() => { const m = document.getElementById("d-msg"); m?.scrollIntoView({ behavior: "smooth", block: "center" }); m?.focus({ preventScroll: true }); }, 50);
+  toast("Beskeden og fotos er udfyldt. Tjek dem, og tryk Send retur.");
+}
+function bindTilsynLinks(root) {
+  root.querySelectorAll("[data-tilsyn-ny]").forEach(b => b.addEventListener("click", e => { e.stopPropagation(); openTilsyn(newTilsynDraft(cases.find(c => c.id === b.dataset.tilsynNy) || null)); }));
+  root.querySelectorAll("[data-tilsyn-edit]").forEach(b => {
+    const go = e => { e.stopPropagation(); const t = tilsyn.find(x => x.id === b.dataset.tilsynEdit); if (t) openTilsyn(editTilsynDraft(t)); };
+    b.addEventListener("click", go); b.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(e); } });
+  });
+  root.querySelectorAll("[data-tilsyn-retur]").forEach(b => b.addEventListener("click", e => { e.stopPropagation(); const t = tilsyn.find(x => x.id === b.dataset.tilsynRetur); if (t) returForTilsyn(t); }));
+}
+// The inspection card on a case
+function tilsynKort(c) {
+  const list = tilsynFor(c);
+  return `<section class="card"><div class="card-h">${ico("check")}<h2>Tilsyn</h2><span class="meta">${list.length ? `${list.length} ${list.length === 1 ? "tilsyn" : "tilsyn"}` : "Mangler tilsyn"}</span></div><div class="card-b">
+    ${list.length ? `<ul class="tlist compact">${list.map(t => { const afv = tilsynAfvigelser(t, c); return `<li><div><b>${esc(t.nr)}</b> · ${dk(t.dato)} ${tResPill(t)}${t._venter ? ` <span class="pill">Venter på net</span>` : ""}
+        ${afv.length ? `<ul class="afvlist">${afv.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}${t.note ? `<small>${esc(t.note)}</small>` : ""}</div>
+        <div class="tl-r"><button class="btn small" data-tilsyn-edit="${esc(t.id)}">Åbn</button>${tilsynHarAfv(t, c) && c.status === "afventer" ? `<button class="btn small" data-tilsyn-retur="${esc(t.id)}">Send retur med afvigelsen</button>` : ""}</div></li>`; }).join("")}</ul>
+      <button class="btn link" data-tilsyn-ny="${esc(c.id)}">+ Lav et tilsyn mere</button>`
+      : `<p class="hint" style="margin:0 0 8px">Der er ikke lavet tilsyn på sagen. Tilsyn er frivilligt, men giver dokumentation for, at arbejdet er i orden.</p><button class="btn" data-tilsyn-ny="${esc(c.id)}">Lav tilsyn</button>`}
+  </div></section>`;
+}
+
+// ---------- INSPECTION REPORT (Excel) ----------
+// Same workbook as the standalone inspection app. ExcelJS is loaded from this site only when needed.
+const loadScript = src => new Promise((ok, bad) => { if (document.querySelector(`script[src="${src}"]`)) return ok(); const s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = () => bad(new Error("Excel-modulet kunne ikke hentes.")); document.head.appendChild(s); });
+const blobToDataUrl = b => new Promise((ok, bad) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = bad; r.readAsDataURL(b); });
+async function fotoData(ref) {
+  let blob = null;
+  if (String(ref.id).startsWith("lf-")) blob = (await tGet("fotos", ref.id))?.blob;
+  else if (store.mode === "server" && ref.id) { const r = await fetch(`api/files/${encodeURIComponent(ref.id)}`, { credentials: "same-origin" }); if (r.ok) blob = await r.blob(); }
+  if (!blob || !/^image\//.test(blob.type)) return null;
+  const data = await blobToDataUrl(blob), img = await loadImg(data).catch(() => null);
+  return img ? { data, w: img.width, h: img.height } : null;
+}
+async function tilsynExcel(fra, til) {
+  await loadScript("vendor/exceljs.min.js");
+  const rows = tilsyn.filter(t => t.dato >= fra && t.dato <= til).sort((a, b) => a.dato.localeCompare(b.dato) || a.nr.localeCompare(b.nr));
+  if (!rows.length) throw new Error("Der er ingen tilsyn i perioden.");
+  const fotos = [];
+  for (const t of rows) for (const f of t.fotos || []) { const x = await fotoData(f).catch(() => null); if (x) fotos.push({ ...x, tilsyn: t.id }); }
+  const wb = await bygTilsynExcel(rows, fotos, { periode: `${dk(fra)} - ${dk(til)}`, navn: tilsynStore.who().navn });
+  const buf = await wb.xlsx.writeBuffer();
+  const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" })), download: `ITS-tilsyn_${fra}_${til}.xlsx` });
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+  toast(`Excel-rapporten med ${rows.length} tilsyn er hentet.`);
+}
+
+const XL = { navy: "FF12384A", teal: "FF0F5C73", light: "FFE2F0F4", zebra: "FFF5F8F9", line: "FFB5C1C7", okBg: "FFDFF2E5", okFg: "FF1F6B3A", badBg: "FFFBE3E1", badFg: "FF9B1C1C", warnBg: "FFFDF0CC", warnFg: "FF7A5200", grey: "FF5B6B73" };
+const xDate = d => d ? new Date(Date.UTC(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10))) : null;
+const xStamp = s => isStamp(s) ? new Date(Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10), +s.slice(11, 13), +s.slice(14, 16))) : null;
+const farve = v => /^(Godkendt|Overholdt|Lukket|OK|Ja$)/.test(v) ? [XL.okBg, XL.okFg] : /^(Afvigelse|Overskredet|Åben)/.test(v) ? [XL.badBg, XL.badFg] : /^(Ikke|Meldt|Aftalt|Nej)/.test(v) ? [XL.warnBg, XL.warnFg] : null;
+function ark(wb, navn, titel, under, cols, opts = {}) {
+  const ws = wb.addWorksheet(navn, { views: [{ state: "frozen", ySplit: 4, xSplit: opts.xSplit || 0, showGridLines: false }],
+    pageSetup: { paperSize: 9, orientation: "landscape", fitToPage: true, fitToWidth: 1, fitToHeight: 0, margins: { left: 0.4, right: 0.4, top: 0.6, bottom: 0.6, header: 0.3, footer: 0.3 } },
+    headerFooter: { oddFooter: `&L&8${navn} · Tilsyn, Hovedstadens Letbane&R&8Side &P af &N` } });
+  ws.columns = cols.map(c => ({ width: c.w }));
+  const n = cols.length;
+  ws.mergeCells(1, 1, 1, n); ws.mergeCells(2, 1, 2, n);
+  Object.assign(ws.getCell(1, 1), { value: titel, font: { name: "Calibri", size: 16, bold: true, color: { argb: "FFFFFFFF" } }, alignment: { vertical: "middle", indent: 1 } });
+  Object.assign(ws.getCell(2, 1), { value: under, font: { name: "Calibri", size: 10, color: { argb: "FFFFFFFF" } }, alignment: { vertical: "middle", indent: 1 } });
+  for (const r of [1, 2]) for (let c = 1; c <= n; c++) ws.getCell(r, c).fill = { type: "pattern", pattern: "solid", fgColor: { argb: XL.navy } };
+  ws.getRow(1).height = 30; ws.getRow(2).height = 18; ws.getRow(3).height = 6;
+  const h = ws.getRow(4); h.height = 30;
+  cols.forEach((c, i) => Object.assign(h.getCell(i + 1), { value: c.t, font: { name: "Calibri", size: 10, bold: true, color: { argb: "FFFFFFFF" } }, fill: { type: "pattern", pattern: "solid", fgColor: { argb: XL.teal } },
+    alignment: { vertical: "middle", wrapText: true, horizontal: c.c ? "center" : "left" }, border: { bottom: { style: "medium", color: { argb: XL.navy } } } }));
+  ws.autoFilter = { from: { row: 4, column: 1 }, to: { row: 4, column: n } };
+  ws.pageSetup.printTitlesRow = "4:4";
+  let i = 0;
+  ws.rk = (vals, height) => {
+    const row = ws.addRow(vals); if (height) row.height = height;
+    cols.forEach((c, k) => { const cell = row.getCell(k + 1); cell.font = { name: "Calibri", size: 10 }; cell.alignment = { vertical: "top", wrapText: true, horizontal: c.c ? "center" : "left" };
+      cell.border = { bottom: { style: "thin", color: { argb: XL.line } } }; if (i % 2) cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: XL.zebra } };
+      if (c.f) cell.numFmt = c.f;
+      if (c.s && typeof cell.value === "string") { const fv = farve(cell.value); if (fv) { cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: fv[0] } }; cell.font = { name: "Calibri", size: 10, bold: true, color: { argb: fv[1] } }; } } });
+    i++; return row;
+  };
+  return ws;
+}
+async function bygTilsynExcel(rows, fotos, meta) {
+  const frister = r => tilsynFrister(r, tCase(r)), harAfv = r => tilsynHarAfv(r, tCase(r)), aaben = r => tilsynAaben(r, tCase(r)), resultat = tilsynResultat;
+  const tider = r => tilsynTider(r, tCase(r));
+  const wb = new ExcelJS.Workbook(); wb.creator = meta.navn || "Signalservice"; wb.created = new Date();
+  const under = `Periode: ${meta.periode} · Eksporteret ${dk(today())}${meta.navn ? " · Tilsynsførende: " + meta.navn : ""}`;
+  const D = "dd-mm-yyyy", DT = "dd-mm-yyyy hh:mm";
+  const fejlTxt = r => { const f = FEJL[r.fejl]; return f ? `${f.id} · ${f.situation}` : ""; };
+  const klTxt = r => (FEJL[r.fejl]?.klasser || []).map(klasseNavn).join("\n");
+  const pkt = r => (r.checks || []).map(c => `${c.s === "ok" ? "✓" : c.s === "afv" ? "✗" : "–"} ${c.t}`).join("\n");
+
+  // --- Oversigt ---
+  const ov = wb.addWorksheet("Oversigt", { views: [{ showGridLines: false }], pageSetup: { paperSize: 9, orientation: "portrait", fitToPage: true, fitToWidth: 1, fitToHeight: 0 } });
+  ov.columns = [{ width: 3 }, { width: 38 }, { width: 14 }, { width: 14 }, { width: 14 }, { width: 3 }];
+  const band = (r, txt, size, hgt) => { ov.mergeCells(r, 1, r, 6); const c = ov.getCell(r, 1); c.value = txt; c.font = { name: "Calibri", size, bold: size > 11, color: { argb: "FFFFFFFF" } }; c.alignment = { vertical: "middle", indent: 2 };
+    for (let k = 1; k <= 6; k++) ov.getCell(r, k).fill = { type: "pattern", pattern: "solid", fgColor: { argb: XL.navy } }; ov.getRow(r).height = hgt; };
+  band(1, "Tilsyn med ITS Tekniks arbejde", 20, 40); band(2, "Efterkontrol af udbedrede fejl på trafiksignalanlæg · Hovedstadens Letbane", 11, 20); band(3, under, 10, 20);
+  let R = 5;
+  const sektion = (t, heads) => { const row = ov.getRow(R++); row.height = 22; [t, ...heads].forEach((v, k) => { const c = row.getCell(k + 2); c.value = v; c.font = { name: "Calibri", size: 11, bold: true, color: { argb: "FFFFFFFF" } };
+    c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: XL.teal } }; c.alignment = { vertical: "middle", horizontal: k ? "center" : "left", indent: k ? 0 : 1 }; }); for (let k = heads.length + 1; k < 4; k++) ov.getRow(R - 1).getCell(k + 2).fill = { type: "pattern", pattern: "solid", fgColor: { argb: XL.teal } }; };
+  const linje = (vals, tone) => { const row = ov.getRow(R++); row.height = 19; vals.forEach((v, k) => { const c = row.getCell(k + 2); c.value = v; c.font = { name: "Calibri", size: 11, bold: k === 1 && !!tone, color: { argb: k && tone ? tone[1] : "FF14232B" } };
+    c.alignment = { vertical: "middle", horizontal: k ? "center" : "left", indent: k ? 0 : 1 }; c.border = { bottom: { style: "thin", color: { argb: XL.line } } }; if (k && tone) c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: tone[0] } }; }); };
+  const afv = rows.filter(harAfv), ok = [XL.okBg, XL.okFg], bad = [XL.badBg, XL.badFg], warn = [XL.warnBg, XL.warnFg];
+  const pct = n => rows.length ? Math.round(n / rows.length * 100) + " %" : "";
+  sektion("Nøgletal", ["Antal", "Andel"]);
+  const godk = rows.filter(r => resultat(r) === "Godkendt").length, medAfv = rows.filter(r => resultat(r) === "Afvigelse").length;
+  linje(["Tilsyn i alt", rows.length, ""]);
+  linje(["Godkendt", godk, pct(godk)], ok);
+  linje(["Med afvigelse", medAfv, pct(medAfv)], medAfv ? bad : null);
+  linje(["Ikke færdigkontrolleret", rows.length - godk - medAfv, pct(rows.length - godk - medAfv)], rows.length - godk - medAfv ? warn : null);
+  linje(["Åbne afvigelser (ikke lukket)", afv.filter(aaben).length, ""], afv.filter(aaben).length ? bad : null);
+  const rs = rows.filter(r => /^Overskredet/.test(frister(r)?.resp || "")).length, us = rows.filter(r => /^Nej/.test(frister(r)?.faerdig || "")).length;
+  linje(["Responsfrist overskredet", rs, ""], rs ? bad : null);
+  linje(["Afsluttet efter responstiden (oplysning)", us, ""], us ? warn : null);
+  linje(["Kryds kontrolleret", new Set(rows.map(r => r.kryds)).size, `af ${ANLAEG.length}`]);
+  linje(["Fotos", fotos.length, ""]);
+  const gruppe = (titel, key) => { R++; sektion(titel, ["Tilsyn", "Afvigelser", "Åbne"]); const g = new Map(); rows.forEach(r => { const k = key(r) || "Ukendt"; const o = g.get(k) || [0, 0, 0]; o[0]++; if (harAfv(r)) o[1]++; if (aaben(r)) o[2]++; g.set(k, o); });
+    [...g].sort((a, b) => b[1][0] - a[1][0]).forEach(([k, o]) => linje([k, ...o])); };
+  gruppe("Pr. kommune", r => ANL[r.kryds]?.kommune); gruppe("Pr. anlægsdel", r => FEJL[r.fejl]?.omraade);
+  R++; ov.mergeCells(R, 2, R, 5); Object.assign(ov.getCell(R, 2), { value: "Responsfristerne er beregnet efter Appendix A (Response times) ud fra de indtastede tidspunkter. Efterkontrollen gælder det færdige resultat og kan ikke udelukke skjulte fejl.",
+    font: { name: "Calibri", size: 9, italic: true, color: { argb: XL.grey } }, alignment: { wrapText: true, vertical: "top" } }); ov.getRow(R).height = 30;
+
+  // --- Tilsynslog ---
+  const log = ark(wb, "Tilsynslog", "Tilsynslog", under, [
+    { t: "Tilsyn nr.", w: 12 }, { t: "Tilsynsdato", w: 12, f: D }, { t: "Kryds", w: 9 }, { t: "Krydsnavn", w: 30 }, { t: "Kommune", w: 12 }, { t: "Vejmyndighed", w: 20 }, { t: "ITS sagsnr.", w: 12 }, { t: "Komponent", w: 14 },
+    { t: "Anlægsdel", w: 16 }, { t: "Fejltype (Appendix A)", w: 34 }, { t: "Fejlklasse", w: 24 }, { t: "Kontrolmetode", w: 16 }, { t: "Kontrolpunkter (✓ OK · ✗ afvigelse · – ikke kontrolleret)", w: 58 }, { t: "Resultat", w: 13, s: 1, c: 1 },
+    { t: "Fejl anmeldt", w: 16, f: DT }, { t: "Arbejde påbegyndt", w: 16, f: DT }, { t: "Arbejde afsluttet", w: 16, f: DT }, { t: "Gældende fejlklasse", w: 22 }, { t: "Responsfrist", w: 16, f: DT }, { t: "Respons (arbejde påbegyndt)", w: 20, s: 1, c: 1 }, { t: "Afsluttet inden for responstid", w: 22, s: 1, c: 1 },
+    { t: "Bemærkning", w: 40 }, { t: "Status på afvigelse", w: 14, s: 1, c: 1 }, { t: "Lukket dato", w: 12, f: D }, { t: "Fotos", w: 7, c: 1 }], { xSplit: 3 });
+  rows.forEach(r => { const a = ANL[r.kryds], f = FEJL[r.fejl], fr = frister(r) || {}, ti = tider(r);
+    log.rk([r.nr, xDate(r.dato), r.kryds, a?.navn || "", a?.kommune || "", myndighed(r.kryds), r.sagsnr, r.komponent, f?.omraade || "", fejlTxt(r), klTxt(r), r.metode, pkt(r), resultat(r),
+      xStamp(ti.reg), xStamp(ti.start), xStamp(ti.slut), fr.reg && fr.klasse ? klasseNavn(fr.klasse) : "", xStamp(fr.respFrist), fr.resp || "", fr.faerdig || "", r.note, harAfv(r) ? r.afvStatus : "", harAfv(r) && r.afvStatus === "Lukket" ? xDate(r.lukket) : null, (r.fotos || []).length],
+      Math.max(30, 13.5 * Math.max((r.checks || []).length, Math.ceil((r.note || "").length / 42)))); });
+
+  // --- Afvigelser ---
+  const av = ark(wb, "Afvigelser", "Afvigelser til opfølgning hos ITS Teknik", under, [
+    { t: "Tilsyn nr.", w: 12 }, { t: "Tilsynsdato", w: 12, f: D }, { t: "Kryds", w: 9 }, { t: "Krydsnavn", w: 28 }, { t: "ITS sagsnr.", w: 12 }, { t: "Komponent", w: 14 }, { t: "Fejltype (Appendix A)", w: 32 },
+    { t: "Konstateret afvigelse", w: 50 }, { t: "Bemærkning", w: 40 }, { t: "Status", w: 14, s: 1, c: 1 }, { t: "Lukket dato", w: 12, f: D }, { t: "ITS' svar / aftalt handling", w: 36 }, { t: "Fotos", w: 7, c: 1 }]);
+  afv.forEach(r => { const fr = frister(r) || {}, pk = (r.checks || []).filter(c => c.s === "afv").map(c => "✗ " + c.t);
+    if (/^Overskredet/.test(fr.resp || "")) pk.push(`✗ Responsfrist ${dkStamp(fr.respFrist)}: ${fr.resp.toLowerCase()}`);
+    av.rk([r.nr, xDate(r.dato), r.kryds, ANL[r.kryds]?.navn || "", r.sagsnr, r.komponent, fejlTxt(r), pk.join("\n"), r.note, r.afvStatus, r.afvStatus === "Lukket" ? xDate(r.lukket) : null, "", (r.fotos || []).length],
+      Math.max(30, 13.5 * Math.max(pk.length, Math.ceil((r.note || "").length / 42)))); });
+  if (!afv.length) av.rk(["Ingen afvigelser i perioden"]);
+
+  // --- Fotos ---
+  const fo = ark(wb, "Fotos", "Fotodokumentation", under, [{ t: "Tilsyn nr.", w: 12 }, { t: "Tilsynsdato", w: 12, f: D }, { t: "Kryds", w: 9 }, { t: "Krydsnavn", w: 28 }, { t: "ITS sagsnr.", w: 12 }, { t: "Fejltype og resultat", w: 34 }, { t: "Foto", w: 46 }]);
+  fo.autoFilter = undefined;
+  const byId = Object.fromEntries(rows.map(r => [r.id, r]));
+  fotos.filter(f => byId[f.tilsyn]).sort((a, b) => (byId[a.tilsyn].nr).localeCompare(byId[b.tilsyn].nr)).forEach(f => { const r = byId[f.tilsyn];
+    const row = fo.rk([r.nr, xDate(r.dato), r.kryds, ANL[r.kryds]?.navn || "", r.sagsnr, `${fejlTxt(r)}\n${r.komponent ? r.komponent + "\n" : ""}Resultat: ${resultat(r)}${r.note ? "\n" + r.note : ""}`, ""], 186);
+    const k = Math.min(310 / f.w, 236 / f.h), id = wb.addImage({ base64: f.data, extension: /^data:image\/png/.test(f.data) ? "png" : "jpeg" });
+    fo.addImage(id, { tl: { col: 6.08, row: row.number - 1 + 0.04 }, ext: { width: Math.round(f.w * k), height: Math.round(f.h * k) }, editAs: "oneCell" }); });
+  if (!fotos.length) fo.rk(["Ingen fotos i perioden"]);
+
+  // --- Kontrolpunkter ---
+  const kp = ark(wb, "Kontrolpunkter", "Kontrolpunkter pr. fejltype", "Fejltyper og responstider fra Appendix A (Technical Requirements s. 85-86). Samme tabel gælder for fejl anmeldt kl. 01-05 og kl. 05-01.", [
+    { t: "ID", w: 8 }, { t: "Anlægsdel", w: 18 }, { t: "Fejltype (Appendix A)", w: 44 }, { t: "Fejlklasse", w: 26 }, { t: "Kontrolpunkter", w: 64 }, { t: "Husk", w: 46 }]);
+  FEJLKATALOG.forEach(f => kp.rk([f.id, f.omraade, f.situation, f.klasser.map(klasseNavn).join("\n") || "Ikke i Appendix A", f.checks.map(c => "• " + c).join("\n"), f.tip], 13.5 * f.checks.length + 4));
+
+  // --- Kryds ---
+  const kx = ark(wb, "Kryds", "Kryds langs letbanen", `${ANLAEG.length} anlæg`, [{ t: "Kryds", w: 10 }, { t: "Navn", w: 54 }, { t: "Kommune", w: 14 }, { t: "Vejmyndighed", w: 26 }, { t: "Særligt farvekrav", w: 18, c: 1 }, { t: "Tilsyn i perioden", w: 12, c: 1 }, { t: "Afvigelser", w: 12, c: 1 }]);
+  ANLAEG.forEach(a => kx.rk([a.kode, a.navn, a.kommune, myndighed(a.kode), MALING_KOMMUNER.includes(a.kommune) ? "Ja (RAL)" : "", rows.filter(r => r.kryds === a.kode).length, rows.filter(r => r.kryds === a.kode && harAfv(r)).length]));
+  return wb;
+}
+
 // ---------- FAULT REPORTS ----------
 // Road authorities and the Employer report faults in AAMS. ITS gets them in an inbox, opens them
 // (which is recorded) and creates a case from them. Road authorities see only what they reported.
@@ -1312,7 +1819,7 @@ function renderReports(body, role) {
   const head = role === "lev" ? ["Fejlmelding", "Fejlmeldt", "Anmelder", "Kryds", "Lokalitet", "Beskrivelse", "Kategorisering", "Observeret", "Filer", "Åbnet af ITS", "ITS sagsnr.", "Start", "Slut"]
     : pub ? ["Fejlmelding", "Fejlmeldt", "Kryds", "Lokalitet", "Beskrivelse", "Kategorisering", "Observeret", "Filer"]
     : ["Fejlmelding", "Fejlmeldt", "Anmelder", "Kryds", "Beskrivelse", "Kategorisering", "Status"];
-  const row = r => { const c = cs(r), a = `<b>${esc(r.anlaeg)}</b> ${esc(ANL[r.anlaeg]?.navn || "")}`, kat = `${esc(r.fejl.situation)}<br><small class="hint">${esc(r.fejl.omraade)} · ${esc(klasseKort(r.fejl))}</small>`;
+  const row = r => { const c = cs(r), a = `<b>${esc(r.anlaeg)}</b> ${esc(ANL[r.anlaeg]?.navn || "")}`, kat = `${esc(r.fejl?.id || "")} · ${esc(r.fejl?.situation || "")}<br><small class="hint">${esc(r.fejl?.omraade || "")} · ${esc(klasseKort(r.fejl))}</small>`;
     const cells = role === "lev" ? [esc(r.nr), dkStamp(r.tid), `${esc(r.anmelder.org)}<br><small class="hint">${esc(r.kontakt.navn)}</small>`, a, esc(r.lokalitet), esc(r.beskrivelse), kat, dkStamp(r.observeret), r.filer.length || "–",
         r.aabnet ? dkStamp(r.aabnet.tid) : `<span class="pill late">Ny</span>`, c ? esc(c.sagsnr) : "–", c?.start ? dkStamp(c.start) : "–", c?.slut ? dkStamp(c.slut) : "–"]
       : pub ? [esc(r.nr), dkStamp(r.tid), a, esc(r.lokalitet), esc(r.beskrivelse), kat, dkStamp(r.observeret), r.filer.length || "–"]
@@ -1325,7 +1832,7 @@ function renderReports(body, role) {
       <dl class="fields">
         <div><dt>Fejlmeldt</dt><dd>${dkStamp(sel.tid)}</dd></div><div><dt>Fejlen observeret</dt><dd>${dkStamp(sel.observeret)}</dd></div>
         <div><dt>Anmelder</dt><dd>${esc(sel.anmelder.org)}, ${esc(sel.kontakt.navn)}${sel.kontakt.tlf ? `, tlf. ${esc(sel.kontakt.tlf)}` : ""}</dd></div><div><dt>Lokalitet</dt><dd>${esc(sel.lokalitet) || "–"}</dd></div>
-        <div class="wide"><dt>Kategorisering (Appendix A)</dt><dd>${esc(sel.fejl.omraade)} · ${esc(sel.fejl.situation)} <small class="hint">(${esc(klasseKort(sel.fejl))})</small></dd></div>
+        <div class="wide"><dt>Fejltype (Appendix A)</dt><dd>${esc(sel.fejl?.omraade || "")} · ${esc(sel.fejl?.id || "")} ${esc(sel.fejl?.situation || "")} <small class="hint">(${esc(klasseKort(sel.fejl))})</small></dd></div>
         <div class="wide"><dt>Beskrivelse</dt><dd>${esc(sel.beskrivelse)}</dd></div>
         <div class="wide"><dt>Filer</dt><dd>${filesHtml(sel.filer) || "–"}</dd></div>
         ${pub ? "" : `<div><dt>Åbnet af ITS</dt><dd>${sel.aabnet ? `${dkStamp(sel.aabnet.tid)} (${esc(sel.aabnet.af)})` : "Ikke endnu"}</dd></div><div><dt>Sag</dt><dd>${cs(sel) ? `${esc(cs(sel).sagsnr)} · ${STATUS[cs(sel).status]}` : "Ingen endnu"}</dd></div>`}
@@ -1361,8 +1868,8 @@ function renderReportForm(body, role) {
   const d = state.rdraft ||= { anlaeg: "", lokalitet: "", fejl: null, observeret: nowLocal(), beskrivelse: "", kontakt: { navn: store.user?.name || "", tlf: "" }, filer: [], err: "" };
   const egne = role === "myn" ? ANLAEG.filter(a => myndighed(a.kode) === state.myn) : ANLAEG;
   const org = role === "myn" ? state.myn : HL;
-  const sit = d.fejl?.omraade ? FEJLKATALOG.filter(f => f.omraade === d.fejl.omraade) : [];
-  const rt = d.fejl?.situation ? fejlOpslag(d.fejl, nowLocal().slice(11)) : null;
+  const sit = d.fejl?.omraade ? FEJLKATALOG.filter(f => f.omraade === d.fejl.omraade && !f.kunTilsyn) : [];
+  const rt = d.fejl?.id ? FEJL[d.fejl.id] : null;
   body.innerHTML = `
     <section class="card page-h">${ico("form", true)}<div><div class="obj">Fejlmelding</div><h1>Meld en fejl til ITS Teknik</h1><div class="hint">Fejlmeldingen får tidspunktet, når du sender den. Responstiden efter Appendix A regnes fra det tidspunkt.</div></div></section>
     <form class="form card" id="rform" novalidate style="padding:16px;max-width:880px">
@@ -1370,9 +1877,9 @@ function renderReportForm(body, role) {
         <div class="field"><span class="lbl">Anmelder</span><b class="fval">${esc(org)}</b></div>
         <div class="field"><label for="r-anl">Kryds <span class="req">*</span></label><select id="r-anl"><option value="">Vælg kryds…</option>${[...new Set(egne.map(a => a.kommune))].map(k => `<optgroup label="${esc(k)}">${egne.filter(a => a.kommune === k).map(a => `<option value="${esc(a.kode)}" ${a.kode === d.anlaeg ? "selected" : ""}>${esc(a.kode)} – ${esc(a.navn)}</option>`).join("")}</optgroup>`).join("")}</select></div>
         <div class="field"><label for="r-lok">Lokalitet i krydset</label><input type="text" id="r-lok" value="${esc(d.lokalitet)}" placeholder="Fx fodgængerovergangen, nordlig side"><span class="hint">${d.anlaeg ? esc(ANL[d.anlaeg].navn) : ""}</span></div>
-        <div class="field"><label for="r-omr">Fejlområde <span class="req">*</span></label><select id="r-omr"><option value="">Vælg…</option>${OMRAADER.map(o => `<option ${o === d.fejl?.omraade ? "selected" : ""}>${esc(o)}</option>`).join("")}</select></div>
-        <div class="field wide"><label for="r-sit">Fejlsituation <span class="req">*</span></label><select id="r-sit" ${d.fejl?.omraade ? "" : "disabled"}><option value="">${d.fejl?.omraade ? "Vælg…" : "Vælg fejlområde først"}</option>${sit.map(f => `<option ${f.situation === d.fejl?.situation ? "selected" : ""}>${esc(f.situation)}</option>`).join("")}</select></div>
-        <div class="field wide"><span class="hint">${rt ? `<b>${rt.klasser.map(klasseNavn).join(" + ")}.</b> Kategoriseringen følger Appendix A. ITS kan rette den, hvis fejlen viser sig at være en anden.` : "Kategoriseringen følger Appendix A og bestemmer responstiden."}</span></div>
+        <div class="field"><label for="r-omr">Anlægsdel <span class="req">*</span></label><select id="r-omr"><option value="">Vælg…</option>${OMRAADER.map(o => `<option ${o === d.fejl?.omraade ? "selected" : ""}>${esc(o)}</option>`).join("")}</select></div>
+        <div class="field wide"><label for="r-sit">Fejltype <span class="req">*</span></label><select id="r-sit" ${d.fejl?.omraade ? "" : "disabled"}><option value="">${d.fejl?.omraade ? "Vælg…" : "Vælg anlægsdel først"}</option>${sit.map(f => `<option value="${f.id}" ${f.id === d.fejl?.id ? "selected" : ""}>${f.id} · ${esc(f.situation)}</option>`).join("")}</select></div>
+        <div class="field wide"><span class="hint">${rt ? `<b>${rt.klasser.map(klasseNavn).join(" eller ")}.</b> Fejltypen følger Appendix A. ITS kan rette den, hvis fejlen viser sig at være en anden.` : "Fejltypen følger Appendix A og bestemmer responstiden."}</span></div>
         <div class="field"><label for="r-obs-d">Fejlen observeret <span class="req">*</span></label>${dt24("r-obs", d.observeret)}</div>
         <div class="field"><label for="r-navn">Dit navn og evt. afdeling <span class="req">*</span></label><input type="text" id="r-navn" value="${esc(d.kontakt.navn)}"></div>
         <div class="field"><label for="r-tlf">Telefon</label><input type="tel" id="r-tlf" value="${esc(d.kontakt.tlf)}"></div>
@@ -1384,8 +1891,8 @@ function renderReportForm(body, role) {
     </form>`;
   const keep = () => { d.lokalitet = document.getElementById("r-lok").value; d.observeret = dtValue("r-obs"); d.kontakt.navn = document.getElementById("r-navn").value; d.kontakt.tlf = document.getElementById("r-tlf").value; d.beskrivelse = document.getElementById("r-bes").value; };
   document.getElementById("r-anl").addEventListener("change", e => { keep(); d.anlaeg = e.target.value; renderReportForm(body, role); });
-  document.getElementById("r-omr").addEventListener("change", e => { keep(); d.fejl = e.target.value ? { omraade: e.target.value, situation: "" } : null; renderReportForm(body, role); });
-  document.getElementById("r-sit").addEventListener("change", e => { keep(); d.fejl.situation = e.target.value; renderReportForm(body, role); });
+  document.getElementById("r-omr").addEventListener("change", e => { keep(); d.fejl = e.target.value ? { omraade: e.target.value, id: "" } : null; renderReportForm(body, role); });
+  document.getElementById("r-sit").addEventListener("change", e => { keep(); d.fejl = { omraade: d.fejl.omraade, id: e.target.value, situation: FEJL[e.target.value]?.situation || "" }; renderReportForm(body, role); });
   document.getElementById("r-filer").addEventListener("change", e => { keep(); d.filer.push(...[...e.target.files].map(f => ({ id: null, name: f.name, blob: f }))); renderReportForm(body, role); });
   document.getElementById("r-cancel")?.addEventListener("click", () => { state.rdraft = null; state.rview = "liste"; render(); });
   document.getElementById("rform").addEventListener("submit", async e => {
@@ -1506,7 +2013,7 @@ const foot = document.createElement("div");
 foot.className = "wrap foot";
 foot.style.paddingBlock = "0 32px";
 document.body.insertBefore(foot, document.getElementById("toast"));
-document.getElementById("logout").addEventListener("click", async () => { try { await api("POST", "api/logout", {}); } catch (e) {} store.user = null; cases = []; render(); });
+document.getElementById("logout").addEventListener("click", async () => { try { await api("POST", "api/logout", {}); } catch (e) {} store.user = null; cases = []; tilsyn = []; render(); });
 (async () => {
   await store.init();
   if (store.mode === "server") {
@@ -1516,8 +2023,8 @@ document.getElementById("logout").addEventListener("click", async () => { try { 
     return;
   }
   // stored data that cannot be read (e.g. from an older version) is replaced by the example data
-  try { cases = readKey(KEY, fresh).map(initCase); reports = readKey(KEY_R, freshReports); if (!Array.isArray(reports)) throw new Error("reports"); render(); }
-  catch (e) { cases = fresh().map(initCase); reports = freshReports(); save(); render(); toast("De gemte data kunne ikke læses. Eksempeldata er indlæst igen."); }
+  try { cases = readKey(KEY, fresh).map(initCase); reports = readKey(KEY_R, freshReports); tilsyn = readKey(KEY_T, freshTilsyn); if (!Array.isArray(reports) || !Array.isArray(tilsyn)) throw new Error("reports"); reports = reports.map(initReport); render(); }
+  catch (e) { cases = fresh().map(initCase); reports = freshReports().map(initReport); tilsyn = freshTilsyn(); save(); render(); toast("De gemte data kunne ikke læses. Eksempeldata er indlæst igen."); }
   foot.innerHTML = `<span>Prototype med eksempeldata. Anlæggene er jeres signalkryds fra Kryds-træneren, mens sager, teknikere og priser er opdigtede. Data gemmes kun i denne browser.</span><button class="btn small" id="reset">Nulstil eksempeldata</button>`;
-  document.getElementById("reset").addEventListener("click", () => { cases = fresh().map(initCase); reports = freshReports(); draft = null; state.dec = {}; state.rdraft = null; state.rsel = null; save(); state.selected = "c1"; state.vsel = "c4"; Object.assign(state, newFilter(["afventer", "retur", "igang"])); state.lf = newFilter(["retur", "igang", "afventer"]); render(); toast("Eksempeldata nulstillet"); });
+  document.getElementById("reset").addEventListener("click", () => { cases = fresh().map(initCase); reports = freshReports().map(initReport); tilsyn = freshTilsyn(); state.tv = { view: "liste" }; draft = null; state.dec = {}; state.rdraft = null; state.rsel = null; save(); state.selected = "c1"; state.vsel = "c4"; Object.assign(state, newFilter(["afventer", "retur", "igang"])); state.lf = newFilter(["retur", "igang", "afventer"]); render(); toast("Eksempeldata nulstillet"); });
 })();

@@ -32,7 +32,7 @@ Adgangskoden spørges der om uden at den vises. Den skal være mindst 12 tegn.
 
 | Rolle | Hvem | Må |
 |---|---|---|
-| `kontrol` | Bygherre | Melde fejl, se alle fejlmeldinger og sager, godkende, afvise, sende retur, fortryde, regneark, revisionslog |
+| `kontrol` | Bygherre | Melde fejl, se alle fejlmeldinger og sager, lave tilsyn, godkende, afvise, sende retur, fortryde, regneark, revisionslog |
 | `lev` | ITS Teknik | Se og åbne fejlmeldinger, oprette sager (også fra en fejlmelding), gemme dem undervejs, sende til kontrol, rette og genindsende sager, der er sendt retur |
 | `myn` | Kommune, Vejdirektoratet eller DTU | Melde fejl på egne anlæg, se egne fejlmeldinger, se godkendte sager på egne anlæg i renset form |
 
@@ -81,15 +81,19 @@ Adgangskoden spørges der om uden at den vises. Den skal være mindst 12 tegn.
 | `../prototype/core.js` | Data, kontrolregler, fejlmeldinger og sagsgang, fælles for browser og server |
 | `../prototype/beskrivelser.js` | Beskrivelserne af posterne i tilbudslisten |
 | `../prototype/app.js` | Brugerfladen. Kører som prototype i browseren eller mod serveren |
+| `../prototype/vendor/exceljs.min.js` | ExcelJS 4.4.0 (MIT) til tilsynsrapporten. Ligger på serveren, fordi sikkerhedspolitikken ikke tillader scripts fra andre adresser |
 
 ## API
 
 | Metode | Adresse | Rolle |
 |---|---|---|
 | POST | `/api/login`, `/api/login/verify`, `/api/logout` | alle |
-| GET | `/api/me`, `/api/cases` (sager og fejlmeldinger) | alle (indhold afhænger af rolle) |
+| GET | `/api/me`, `/api/cases` (sager, fejlmeldinger og, for bygherren, tilsyn) | alle (indhold afhænger af rolle) |
 | POST | `/api/files` · GET `/api/files/:id` | alle · alle med adgang til sagen eller fejlmeldingen |
 | POST | `/api/reports` | kontrol, myn (kun egne anlæg) |
 | POST | `/api/reports/:id/open` | lev |
 | POST | `/api/cases` (`mode`: `save` eller `submit`) · `/api/cases/:id/update` · `/api/cases/:id/resubmit` | lev |
 | POST | `/api/cases/:id/decision` · `/api/sheet` · GET `/api/audit` | kontrol |
+| POST | `/api/tilsyn` (opret eller ret, idempotent med klientens `newId`) · `/api/tilsyn/:id/delete` | kontrol |
+
+Tilsyn og deres fotos er kun for bygherren. ITS kan først se et tilsynsfoto, når det er sendt med en besked på en sag eller med en fejlmelding.

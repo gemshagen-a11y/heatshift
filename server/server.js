@@ -20,13 +20,14 @@ const COOKIE = "ss_session";
 const WEB = path.join(__dirname, "..", "prototype");
 const STATIC = { "/": ["index.html", "text/html; charset=utf-8"], "/index.html": ["index.html", "text/html; charset=utf-8"],
   "/core.js": ["core.js", "text/javascript; charset=utf-8"], "/app.js": ["app.js", "text/javascript; charset=utf-8"],
-  "/beskrivelser.js": ["beskrivelser.js", "text/javascript; charset=utf-8"] };
+  "/beskrivelser.js": ["beskrivelser.js", "text/javascript; charset=utf-8"],
+  "/vendor/exceljs.min.js": ["vendor/exceljs.min.js", "text/javascript; charset=utf-8"] };
 
 // ---------- helpers ----------
 const isHttps = req => TRUST_PROXY ? req.headers["x-forwarded-proto"] === "https" : !!req.socket.encrypted;
 const clientIp = req => (TRUST_PROXY && String(req.headers["x-forwarded-for"] || "").split(",")[0].trim()) || req.socket.remoteAddress;
 function securityHeaders(req, res) {
-  res.setHeader("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'");
+  res.setHeader("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'");
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("X-Frame-Options", "DENY");
   res.setHeader("Referrer-Policy", "no-referrer");
@@ -96,12 +97,15 @@ function visibleCases(u) {
 // Road authorities see only the reports they made themselves, and not how ITS handles them
 function visibleReports(u) {
   const all = L.allReports();
-  if (u.role === "myn") return all.filter(r => r.anmelder.type === "Vejmyndighed" && r.anmelder.org === u.myndighed).map(core.publicReport);
-  return all;
+  if (u.role === "myn") return all.filter(r => r.anmelder.type === "Vejmyndighed" && r.anmelder.org === u.myndighed).map(core.initReport).map(core.publicReport);
+  return all.map(core.initReport);
 }
 function canReadFile(u, f) {
   if (u.role === "kontrol") return true;
-  if (u.role === "lev") return f.uploaded_by === u.id || !!f.case_id;
+  // ITS can read files on cases and reports, and the Employer's inspection photos only once they are sent to ITS
+  // (attached to a fault report or to a message on a case)
+  if (u.role === "lev") return f.uploaded_by === u.id || L.allReports().some(r => (r.filer || []).some(x => x.id === f.id)) || (!!f.case_id && !L.allTilsyn().some(t => t.id === f.case_id))
+    || visibleCases(u).some(c => (c.log || []).some(e => (e.filer || []).some(x => x.id === f.id)));
   return f.uploaded_by === u.id || visibleCases(u).some(c => core.allFiles(c).some(x => x.id === f.id)) || visibleReports(u).some(r => r.filer.some(x => x.id === f.id));
 }
 // Turns file references from the client into checked server references
@@ -186,15 +190,46 @@ const routes = [
   ["GET", /^\/api\/me$/, async (req, res) => {
     try { send(res, 200, { user: L.publicUser(requireUser(req)) }); } catch (e) { send(res, 401, { login: true }); }
   }],
-  ["GET", /^\/api\/cases$/, async (req, res) => { const u = requireUser(req); send(res, 200, { cases: visibleCases(u), reports: visibleReports(u) }); }],
+  // Inspections are only for the Employer
+  ["GET", /^\/api\/cases$/, async (req, res) => { const u = requireUser(req); send(res, 200, { cases: visibleCases(u), reports: visibleReports(u), tilsyn: u.role === "kontrol" ? L.allTilsyn() : [] }); }],
+  ["POST", /^\/api\/tilsyn$/, async (req, res) => {
+    const u = requireUser(req, ["kontrol"]);
+    const draft = obj((await readJson(req, 1e6)).draft);
+    const t = L.tx(() => {
+      const all = L.allTilsyn(), key = String(draft.id || draft.newId || ""), old = all.find(x => x.id === key);
+      const c = draft.sag ? findCase(String(draft.sag)) : null;
+      const fotos = resolveFiles(u, draft.fotos, old ? old.fotos : []);
+      const r = core.saveTilsyn(all, { ...draft, fotos }, c, { navn: u.name });
+      if (r.error) throw new HttpError(422, r.error);
+      L.saveTilsynRow(r.tilsyn); attach(r.tilsyn.fotos, r.tilsyn.id);
+      // the fault class chosen at inspection applies to the case's response time
+      if (c && r.klasse && c.klasse !== r.klasse) { c.klasse = r.klasse; L.saveCase(c); }
+      L.audit(u, old ? "Tilsyn rettet" : "Tilsyn oprettet", c || { id: r.tilsyn.id, sagsnr: r.tilsyn.nr }, `${r.tilsyn.nr}: ${core.tilsynResultat(r.tilsyn)}`, clientIp(req));
+      return r.tilsyn;
+    });
+    send(res, 200, { id: t.id });
+  }],
+  ["POST", /^\/api\/tilsyn\/([^/]+)\/delete$/, async (req, res, id) => {
+    const u = requireUser(req, ["kontrol"]);
+    L.tx(() => {
+      const t = L.allTilsyn().find(x => x.id === id);
+      if (!t) throw new HttpError(404, "Tilsynet findes ikke.");
+      L.deleteTilsyn(id);
+      L.audit(u, "Tilsyn slettet", { id: t.id, sagsnr: t.nr }, `${t.kryds}, ${t.dato}`, clientIp(req));
+    });
+    send(res, 200, { ok: true });
+  }],
   ["POST", /^\/api\/reports$/, async (req, res) => {
     const u = requireUser(req, ["kontrol", "myn"]);
     const draft = obj((await readJson(req, 1e6)).draft);
     const r = L.tx(() => {
-      const d = { ...draft, filer: resolveFiles(u, draft.filer) };
+      // a report made from an inspection may reuse the inspection's photos
+      const fra = u.role === "kontrol" && draft.fraTilsyn ? L.allTilsyn().find(t => t.id === String(draft.fraTilsyn)) : null;
+      const d = { ...draft, filer: resolveFiles(u, draft.filer, fra ? fra.fotos : []) };
       const res = core.createReport(L.allReports(), d, { role: u.role, myndighed: u.myndighed }, "r-" + crypto.randomUUID());
       if (res.error) throw new HttpError(422, res.error);
       L.saveReport(res.report); attach(res.report.filer, res.report.id);
+      if (fra) { fra.fejlmelding = res.report.id; if (fra.afvStatus === "Åben") fra.afvStatus = "Meldt til ITS"; L.saveTilsynRow(fra); }
       L.audit(u, "Fejl meldt", { id: res.report.id, sagsnr: res.report.nr }, `${res.report.anlaeg}: ${res.report.fejl.situation}`, clientIp(req));
       return res.report;
     });
@@ -275,7 +310,8 @@ const routes = [
     L.tx(() => {
       const c = findCase(id);
       upToDate(c, p.rev);
-      const files = resolveFiles(u, p.files);
+      // photos from the case's inspections may go with the message to ITS
+      const files = resolveFiles(u, p.files, L.allTilsyn().filter(t => t.sag === c.id).flatMap(t => t.fotos || []));
       done(core.decideCase(c, { action: p.action, lines: p.lines, betaler: p.betaler, msg: p.msg, files }));
       L.saveCase(c); attach(files, c.id);
       const label = { approve: core.STATUS[c.status], retur: "Sendt retur", reject: "Afvist", undo: "Afgørelse fortrudt" }[p.action];
