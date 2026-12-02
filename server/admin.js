@@ -73,6 +73,7 @@ const commands = {
       { username: "lyngby", name: "Lyngby-Taarbæk (test)", role: "myn", phone: "+4533333333", myndighed: "Lyngby-Taarbæk Kommune" },
       { username: "vejdir", name: "Vejdirektoratet (test)", role: "myn", phone: "+4544444444", myndighed: "Vejdirektoratet" },
       { username: "dtu", name: "DTU (test)", role: "myn", phone: "+4555555555", myndighed: "DTU" },
+      { username: "letbane", name: "Hovedstadens Letbane (test)", role: "myn", phone: "+4566666666", myndighed: core.HL_MYN },
     ];
     const made = [];
     for (const u of demo) {

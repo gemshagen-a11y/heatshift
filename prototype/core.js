@@ -403,9 +403,9 @@ const SEED = [
     log: sent("2026-09-02", "14:30", [{ fra: BYG, tid: "2026-09-04 10:15", handling: "Godkendt", tekst: "", filer: [] }]) },
   { id: "h2", anmFiler: ["serviceplan_2026.pdf"], sagsnr: "ITS-26-0988", anlaeg: "GL9", dato: "2026-09-08", tid: "08:30", anmelder: { type: "Bygherre", navn: "Serviceplan", ref: "" }, type: "Eftersyn", fejl: null, start: "2026-09-08 08:30", slut: "2026-09-08 11:40", anmeldelse: "Planlagt efterårseftersyn.", arbejde: "Eftersyn udført jf. tjekliste. 1 LED-lampe skiftet (indeholdt).", tekniker: "Jonas Hviid", linjer: [L("x.5.7.4", 1)], filer: ["tjekliste_GL9_sept.pdf"], status: "godkendt", betaler: "Bygherre", eksporteret: true,
     log: sent("2026-09-08", "14:00", [{ fra: BYG, tid: "2026-09-10 09:05", handling: "Godkendt", tekst: "", filer: [] }]) },
-  { id: "h5", udskiftninger: [{ type: "h3", fjern: "L3/M1.1/1", aarsag: "Defekt komponent", serie: "H3-26-30021", brugt: false, restLevetid: null }], anmFiler: ["mail_LTK_fejlmelding.eml"], sagsnr: "ITS-26-1121", anlaeg: "L3", dato: "2026-10-15", tid: "08:00", anmelder: { type: "Vejmyndighed", navn: "Lyngby-Taarbæk Kommune, Trafik", ref: "LTK-26-5502" }, type: "Drift", fejl: { omraade: "Signal units", situation: "1st red light out in a signal group" }, start: "2026-10-15 13:00", slut: "2026-10-15 16:00", anmeldelse: "Signalhoved for venstresving viser svagt rødt lys.", arbejde: "Flere LED-moduler udbrændt. Signalhoved udskiftet og anlæg testet.", tekniker: "Sara Lund", linjer: [L("x.5.1.2", 4, { gAntal: 3, komm: "Montage af ét signalhoved er normeret til 3 timer." }), L("x.5.3.16", 1), L("x.5.5.2", 1), L("x.5.2.3", 3), L("x.5.2.2", 2, { afvist: true, komm: "Liftbil ikke nødvendig. Signalhovedet sidder i 3 m højde på eksisterende mast." })], filer: ["foto_gammelt_signalhoved.jpg", "foto_nyt_signalhoved.jpg"], status: "delvis", betaler: "Bygherre", eksporteret: true,
+  { id: "h5", udskiftninger: [{ type: "h3", fjern: "L3/M1.1/1", aarsag: "Defekt komponent", serie: "H3-26-30021", brugt: false, restLevetid: null }], anmFiler: ["mail_LTK_fejlmelding.eml"], sagsnr: "ITS-26-1121", anlaeg: "L3", dato: "2026-10-15", tid: "08:00", anmelder: { type: "Vejmyndighed", navn: "Lyngby-Taarbæk Kommune, Trafik", ref: "LTK-26-5502" }, type: "Drift", fejl: { omraade: "Signal units", situation: "1st red light out in a signal group" }, start: "2026-10-15 13:00", slut: "2026-10-15 16:00", anmeldelse: "Signalhoved for venstresving viser svagt rødt lys.", arbejde: "Flere LED-moduler udbrændt. Signalhoved udskiftet og anlæg testet.", tekniker: "Sara Lund", linjer: [L("x.5.1.2", 4, { gAntal: 3, komm: "Montage af ét signalhoved er normeret til 3 timer." }), L("x.5.3.16", 1), L("x.5.5.2", 1), L("x.5.2.3", 3), L("x.5.2.2", 2, { afvist: true, komm: "Liftbil ikke nødvendig. Signalhovedet sidder i 3 m højde på eksisterende mast." })], filer: ["foto_gammelt_signalhoved.jpg", "foto_nyt_signalhoved.jpg"], status: "delvis", betaler: "Vejmyndighed", eksporteret: true,
     log: sent("2026-10-15", "16:20", [{ fra: BYG, tid: "2026-10-17 10:30", handling: "Delvist godkendt", tekst: "Post 2.05 afvist og antal justeret på post 2.03. Se kommentarerne på linjerne.", filer: [] }]) },
-  { id: "h3", anmFiler: ["mail_herlev_fejlmelding.eml"], sagsnr: "ITS-26-1162", anlaeg: "H4", dato: "2026-10-21", tid: "10:40", anmelder: { type: "Vejmyndighed", navn: "Herlev Kommune, Vej & Park", ref: "HK-2026-3318" }, type: "Drift", fejl: { omraade: "Junction (RTSS)", situation: "RTSS powered off" }, start: "2026-10-21 11:25", slut: "2026-10-21 13:10", anmeldelse: "Mørkt anlæg, Herlev Hovedgade.", arbejde: "Fejlsøgt styreapparat. Sikring udløst pga. fugt i kabelskab. Tørret ud og genstartet.", tekniker: "Mads Krogh", linjer: [L("x.5.1.2", 2)], filer: ["foto_kabelskab.jpg", "mail_herlev.eml"], status: "godkendt", betaler: "Bygherre", eksporteret: false,
+  { id: "h3", anmFiler: ["mail_herlev_fejlmelding.eml"], sagsnr: "ITS-26-1162", anlaeg: "H4", dato: "2026-10-21", tid: "10:40", anmelder: { type: "Vejmyndighed", navn: "Herlev Kommune, Vej & Park", ref: "HK-2026-3318" }, type: "Drift", fejl: { omraade: "Junction (RTSS)", situation: "RTSS powered off" }, start: "2026-10-21 11:25", slut: "2026-10-21 13:10", anmeldelse: "Mørkt anlæg, Herlev Hovedgade.", arbejde: "Fejlsøgt styreapparat. Sikring udløst pga. fugt i kabelskab. Tørret ud og genstartet.", tekniker: "Mads Krogh", linjer: [L("x.5.1.2", 2)], filer: ["foto_kabelskab.jpg", "mail_herlev.eml"], status: "godkendt", betaler: "Vejmyndighed", eksporteret: false,
     log: sent("2026-10-21", "15:05", [{ fra: BYG, tid: "2026-10-23 09:12", handling: "Godkendt", tekst: "", filer: [] }]) },
   { id: "h4", udskiftninger: [{ type: "st_lav", fjern: "G6/M1.1", aarsag: "Påkørsel", serie: "STL-26-00412", brugt: false, restLevetid: null }], sagsnr: "ITS-26-1187", anlaeg: "G6", dato: "2026-10-24", tid: "02:40", anmelder: { type: "Politi", navn: "Københavns Vestegns Politi", ref: "J.nr. 0100-84321-00917-26" }, type: "Skade", fejl: { omraade: "Signal poles", situation: "Damaged pole (risk of tilting or hazard)" }, start: "2026-10-24 03:25", slut: "2026-10-24 04:35", anmeldelse: "Signalmast påkørt i Buddinge Rundkørslen. Mast ligger på cykelstien.", arbejde: "Pladsen sikret og afspærret. Mast nr. 4 fjernet, ny mast og fundament etableret, signalhoved genmonteret og anlæg testet.", tekniker: "Sara Lund", linjer: [L("x.4.1.3", 1), L("x.5.2.3", 2), L("x.5.3.7", 1), L("x.5.5.6", 1), L("x.5.2.2", 2), L("x.5.1.3", 3)], filer: ["foto_1.jpg", "foto_2.jpg", "foto_3.jpg", "foto_ny_mast.jpg", "politirapport.pdf"], status: "godkendt", betaler: "Skadevolder / forsikring", eksporteret: false,
     log: sent("2026-10-24", "11:30", [{ fra: BYG, tid: "2026-10-26 08:55", handling: "Godkendt", tekst: "Sendes videre til regres hos skadevolders forsikring.", filer: [] }]) },
@@ -699,7 +699,11 @@ function missingFields(d) {
   return m;
 }
 
-const MYNDIGHEDER = [...new Set(ANLAEG.map(a => myndighed(a.kode)))].sort((a, b) => (a === "Vejdirektoratet") - (b === "Vejdirektoratet") || a.localeCompare(b, "da"));
+// Hovedstadens Letbane is also a road authority user, with the same rights as the others but on every junction.
+// Settlement still goes to each junction's own authority (myndighed()).
+const HL_MYN = "Hovedstadens Letbane (HL)";
+const MYNDIGHEDER = [...[...new Set(ANLAEG.map(a => myndighed(a.kode)))].sort((a, b) => (a === "Vejdirektoratet") - (b === "Vejdirektoratet") || a.localeCompare(b, "da")), HL_MYN];
+const egenMyndighed = (kode, m) => !!ANL[kode] && (m === HL_MYN || myndighed(kode) === m);
 function publicCase(c) {
   if (c.pub) return c;
   const linjer = c.linjer.filter(l => !l.afvist).map(l => ({ post: l.post, antal: l.gAntal ?? l.antal, pris: l.pris, afvist: false, gAntal: null, komm: "", dok: l.dok || {}, filer: l.filer || {} }));
@@ -823,7 +827,7 @@ function initReport(r) { r.fejl = normFejl(r.fejl); r.filer = fileList(r.filer);
 const HL = "Hovedstadens Letbane";
 function reportProblem(d, who) {
   if (!ANL[d.anlaeg]) return "Vælg krydset.";
-  if (who.role === "myn" && myndighed(d.anlaeg) !== who.myndighed) return "Du kan kun melde fejl på kryds under din egen myndighed.";
+  if (who.role === "myn" && !egenMyndighed(d.anlaeg, who.myndighed)) return "Du kan kun melde fejl på kryds under din egen myndighed.";
   if (!normFejl(d.fejl) || FEJL[normFejl(d.fejl).id].kunTilsyn) return "Vælg anlægsdel og fejltype.";
   if (!isStamp(d.observeret)) return "Angiv hvornår fejlen blev observeret.";
   if (d.observeret.slice(0, 10) > today()) return "Tidspunktet for observationen ligger i fremtiden.";
@@ -891,6 +895,30 @@ function decideCase(c, p) {
 }
 // Spreadsheet transfer: remember what was copied, or clear a correction
 function markSheet(c) { c.overfoert = isApproved(c) ? { beloeb: approved(c), betaler: c.betaler } : null; return { case: c }; }
+
+// ---------- PLANNING AND SETTLEMENT ----------
+// Scheduled maintenance: the contract covers two a year per junction; the next is due 6 months after the latest
+// (or after commissioning when there has been none). Rejected cases do not count.
+function eftersynStatus(cases, kode, idag = today()) {
+  const list = cases.filter(c => c.anlaeg === kode && c.type === "Eftersyn" && c.status !== "afvist").sort((a, b) => b.dato.localeCompare(a.dato));
+  const sidst = list[0] || null, naeste = addMonths(sidst ? sidst.dato : idriftsat(kode) || idag, 6), dage = dayNo(naeste) - dayNo(idag);
+  return { sidst, naeste, dage, iAar: list.filter(c => c.dato.slice(0, 4) === idag.slice(0, 4)).length, status: dage < 0 ? "bagud" : dage <= 30 ? "snart" : "ok" };
+}
+// Running response deadline of a fault report: from the system's registration time, with the class of the case
+// (chosen at inspection) or the strictest, until ITS starts the work. rest: minutes left (negative when late).
+function responsUr(r, c, nu = nowStamp()) {
+  const f = fejlOpslag(r.fejl, String(r.tid || "").split(" ")[1]); if (!f || !isStamp(r.tid)) return null;
+  const tal = f.klasser.filter(k => k !== "aftale");
+  if (!tal.length) return { aftale: true };
+  const klasse = c && tal.includes(c.klasse) ? c.klasse : tal[0], fr = frist(r.tid, klasse), start = c && isStamp(c.start) ? c.start : "";
+  return { klasse, frist: fr, start, slut: !!start, rest: stampMin(fr) - stampMin(start || nu), vindue: stampMin(fr) - stampMin(r.tid) };
+}
+// When a case was approved: the last approval in the log (the cleaned copy for road authorities carries it as afgjort)
+const godkendtTid = c => c.afgjort || (c.log || []).filter(e => e.fra === BYG && /odkendt/.test(e.handling)).pop()?.tid || "";
+// Settlement: approved cases marked "Betales af: Vejmyndighed", billed to the junction's own authority, by approval date
+const afregning = (cases, fra, til) => cases.filter(c => isApproved(c) && c.betaler === "Vejmyndighed")
+  .map(c => ({ c, myndighed: myndighed(c.anlaeg), dato: godkendtTid(c).slice(0, 10), beloeb: c.pub ? total(c) : approved(c) }))
+  .filter(x => x.dato && (!fra || x.dato >= fra) && (!til || x.dato <= til)).sort((a, b) => a.dato.localeCompare(b.dato) || a.c.sagsnr.localeCompare(b.c.sagsnr));
 
 // ---------- INSPECTION (tilsyn) ----------
 // The Employer checks ITS' repair before approving it. An inspection either belongs to a case in the portal
@@ -963,7 +991,7 @@ const api = {
   today, nowStamp, dk, kr, dayNo, weekday, WEEKDAYS, lineSum, total, lineApproved, isApproved, approved, isNormalHours, sheetPending, fileRef, fileList, initCase,
   FEJLKATALOG, FEJL, normFejl, initReport, OMRAADER, OMRAADER_TILSYN, fejlOpslag, klasseNavn, frist, responsTid, fmtMin, isStamp, isTime, dkStamp, arbejdsdag, vinduet,
   KATEGORIER, EFTERSYN_POSTER, TEGNINGER, kildeFor, KOMPONENTTYPER, KTYPE, POST_KTYPE, AARSAGER, GARANTI_AARSAGER, grundbestand, idriftsat, register, aktive, underGaranti, addMonths, monthsBetween, fmtAge,
-  runChecks, worst, missingFields, MYNDIGHEDER, publicCase, caseFields, draftProblem, submitCase, resubmitCase, decideCase, markSheet,
+  runChecks, worst, missingFields, HL_MYN, egenMyndighed, eftersynStatus, responsUr, godkendtTid, afregning, stampMin, MYNDIGHEDER, publicCase, caseFields, draftProblem, submitCase, resubmitCase, decideCase, markSheet,
   POSTTEKST, EJER, FILTYPER, DOKKRAV, dokKrav, mastAntal, MALING_KOMMUNER, INDEHOLDT, ENHEDER, FARVE, udskiftet, masterFor, allFiles, lineDok,
   createCase, updateCase, saveProblem, nextSagsnr,
   METODER, AFV_STATUS, CHECK_STATUS, ALLE_KLASSER, tilsynTider, tilsynFrister, tilsynResultat, tilsynHarAfv, tilsynAaben, tilsynAfvigelser, nytTilsynNr, saveTilsyn, SEED_TILSYN, withReport, HL, reportProblem, createReport, openReport, publicReport, SEED_REPORTS,

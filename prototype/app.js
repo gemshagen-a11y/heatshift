@@ -407,10 +407,10 @@ function renderKontrol() {
   const sheet = cases.filter(sheetPending).length;
   const nyeAnm = reports.filter(r => !r.sag).length;
   const tilsynMangler = cases.filter(c => c.status === "afventer" && !tilsynFor(c).length).length;
-  setNav([["overblik", "Overblik"], ["sager", "Sager", pend], ["anm", "Fejlmeldinger", nyeAnm || null], ["tilsyn", "Tilsyn", tilsynMangler || null], ["regneark", "Regneark", sheet, sheet > 0], ["anlaeg", "Anlæg"], ["komp", "Komponenter"], ["tilbud", "Tilbudsliste"], ...(store.mode === "server" ? [["log", "Revisionslog"]] : [])], state.tab, "tab", k => { if (k === "tilsyn" && state.tab === "tilsyn") { state.tv.view = "liste"; state.tv.d = null; } state.tab = k; if (k === "anlaeg") state.anlSel = null; if (k === "anm") state.rview = "liste"; render(); });
+  setNav([["overblik", "Overblik"], ["sager", "Sager", pend], ["anm", "Fejlmeldinger", nyeAnm || null], ["tilsyn", "Tilsyn", tilsynMangler || null], ["regneark", "Regneark", sheet, sheet > 0], ["afregning", "Afregning"], ["anlaeg", "Anlæg"], ["komp", "Komponenter"], ["tilbud", "Tilbudsliste"], ...(store.mode === "server" ? [["log", "Revisionslog"]] : [])], state.tab, "tab", k => { if (k === "tilsyn" && state.tab === "tilsyn") { state.tv.view = "liste"; state.tv.d = null; } state.tab = k; if (k === "anlaeg") state.anlSel = null; if (k === "anm") state.rview = "liste"; render(); });
   app.innerHTML = `<div id="tabbody"></div>`;
   const body = document.getElementById("tabbody");
-  ({ overblik: () => renderOverblik(body), sager: () => renderSager(body, enriched), anm: () => renderReports(body, "kontrol"), tilsyn: () => renderTilsyn(body), regneark: () => renderRegneark(body), anlaeg: () => state.anlSel ? renderJunction(body, state.anlSel) : renderAnlaeg(body), komp: () => renderKomponenter(body), tilbud: () => renderTilbud(body), log: () => renderAudit(body) })[state.tab]();
+  ({ overblik: () => renderOverblik(body), sager: () => renderSager(body, enriched), anm: () => renderReports(body, "kontrol"), tilsyn: () => renderTilsyn(body), regneark: () => renderRegneark(body), afregning: () => renderAfregning(body, null), anlaeg: () => state.anlSel ? renderJunction(body, state.anlSel) : state.anlView === "eftersyn" ? renderEftersyn(body) : renderAnlaeg(body), komp: () => renderKomponenter(body), tilbud: () => renderTilbud(body), log: () => renderAudit(body) })[state.tab]();
 }
 
 // ---------- OVERVIEW ----------
@@ -470,6 +470,8 @@ function renderOverblik(body) {
       ${tile("regneark", "Godkendt", `${kort(godk)} kr`, `${afgjort.filter(isApproved).length} sager`)}
       ${tile("sager:alle", "Afvist ved kontrol", `${kort(afv)} kr`, godk + afv ? `${(afv / (godk + afv) * 100).toLocaleString("da-DK", { maximumFractionDigits: 1 })} % af det fakturerede` : "–")}
       ${tile("komp", "Mulige garantikrav", krav.length, `${kr(kravSum)} i komponentposter`)}
+      ${(l => tile("anm", "Responsfrist løber", l.length, l.length ? `${l.filter(x => x.u.rest < 0).length} overskredet · ${l.filter(x => x.u.rest >= 0 && urKlasse(x.u.rest, x.u.vindue) === "cd-warn").length} tæt på` : "ingen åbne fejlmeldinger"))(loebende())}
+      ${(e => tile("anlaeg:eftersyn", "Eftersyn bagud", e.filter(x => x.status === "bagud").length, `${e.filter(x => x.status === "snart").length} forfalder inden 30 dage`))(ANLAEG.map(a => eftersynStatus(cases, a.kode, TODAY)))}
       ${tile("tilsyn:aabne", "Åbne afvigelser ved tilsyn", tilsyn.filter(t => tilsynAaben(t, tCase(t))).length, `${cases.filter(c => c.status === "afventer" && !tilsynFor(c).length).length} sager til kontrol uden tilsyn`)}
     </div>
     <div class="cols2">
@@ -486,6 +488,7 @@ function renderOverblik(body) {
     const [tab, st] = b.dataset.nav.split(":"); state.tab = tab;
     if (tab === "anm") state.rview = "liste";
     if (tab === "tilsyn") { state.tv = { view: "liste", filter: st || "alle" }; render(); return window.scrollTo(0, 0); }
+    if (tab === "anlaeg") { state.anlSel = null; state.anlView = st || "liste"; state.eftF = st ? "bagud" : state.eftF; render(); return window.scrollTo(0, 0); }
     if (st) { state.fStatus = st === "alle" ? STATUS_ORDER.slice() : st.split(","); state.fType = []; state.q = ""; state.selected = null; }
     render(); window.scrollTo(0, 0);
   }));
@@ -692,7 +695,7 @@ function renderAnlaeg(body) {
   let lastK = null;
   body.innerHTML = `
     <section class="card page-h">${ico("pin", true)}<div><div class="obj">Anlæg</div><h1>Signalanlæg</h1><div class="hint">${rows.length} anlæg · klik på et anlæg for at se komponenter, udskiftninger og fejlhistorik</div></div>
-      <div class="act"><input type="search" id="anl-q" placeholder="Søg kode, vej eller kommune" value="${esc(state.anlQuery)}" aria-label="Søg anlæg" style="width:280px"></div></section>
+      <div class="act"><div class="seg" role="group" aria-label="Visning"><button data-anlview="liste" aria-pressed="true">Signalanlæg</button><button data-anlview="eftersyn" aria-pressed="false">Eftersynsplan</button></div><input type="search" id="anl-q" placeholder="Søg kode, vej eller kommune" value="${esc(state.anlQuery)}" aria-label="Søg anlæg" style="width:280px"></div></section>
     <section class="card"><div class="tbl-wrap"><table>
       <thead><tr><th>Kode</th><th>Kryds</th><th>Vejmyndighed</th><th class="r">Komponenter</th><th class="r">Under garanti</th><th class="r">Udskiftet 12 mdr.</th><th>Gentagne fejl</th><th class="r">Sager</th></tr></thead>
       <tbody>${rows.map(a => {
@@ -708,6 +711,7 @@ function renderAnlaeg(body) {
       }).join("")}</tbody>
     </table></div></section>`;
   const qi = document.getElementById("anl-q");
+  bindAnlView(body);
   qi.addEventListener("input", () => { state.anlQuery = qi.value; renderAnlaeg(body); const n = document.getElementById("anl-q"); n.focus(); n.setSelectionRange(n.value.length, n.value.length); });
   bindJumps(body);
   body.querySelectorAll(".anl-row").forEach(r => r.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); r.click(); } }));
@@ -779,6 +783,7 @@ function renderJunction(body, kode) {
           <div><dt>Under garanti nu</dt><dd class="big num">${act.filter(k => underGaranti(k, TODAY)).length}</dd></div>
           <div><dt>Udskiftet seneste 12 mdr.</dt><dd class="big num">${removed.filter(k => k.fjernet.dato >= since).length}</dd></div>
           <div><dt>Sager i alt</dt><dd class="big num">${sager.length}</dd></div>
+          ${state.role === "kontrol" ? (e => `<div><dt>Næste eftersyn senest</dt><dd>${dk(e.naeste)} ${eftPill(e)}</dd></div>`)(eftersynStatus(cases, kode, TODAY)) : ""}
         </dl></section>
       ${flags.length || garantiMiss.length ? `<section class="card full"><div class="card-h">${ico("check")}<h2>Opmærksomhedspunkter</h2></div><div class="card-b"><ul class="flaglist">
         ${flags.map(f => `<li class="advarsel">${f}</li>`).join("")}
@@ -1692,7 +1697,7 @@ const farve = v => /^(Godkendt|Overholdt|Lukket|OK|Ja$)/.test(v) ? [XL.okBg, XL.
 function ark(wb, navn, titel, under, cols, opts = {}) {
   const ws = wb.addWorksheet(navn, { views: [{ state: "frozen", ySplit: 4, xSplit: opts.xSplit || 0, showGridLines: false }],
     pageSetup: { paperSize: 9, orientation: "landscape", fitToPage: true, fitToWidth: 1, fitToHeight: 0, margins: { left: 0.4, right: 0.4, top: 0.6, bottom: 0.6, header: 0.3, footer: 0.3 } },
-    headerFooter: { oddFooter: `&L&8${navn} · Tilsyn, Hovedstadens Letbane&R&8Side &P af &N` } });
+    headerFooter: { oddFooter: `&L&8${navn} · Signalservice, Hovedstadens Letbane&R&8Side &P af &N` } });
   ws.columns = cols.map(c => ({ width: c.w }));
   const n = cols.length;
   ws.mergeCells(1, 1, 1, n); ws.mergeCells(2, 1, 2, n);
@@ -1799,6 +1804,112 @@ async function bygTilsynExcel(rows, fotos, meta) {
   return wb;
 }
 
+// ---------- RUNNING RESPONSE DEADLINE ----------
+// Open fault reports count down to the response deadline until ITS starts the work. The text is refreshed
+// every 30 seconds in place, so forms on the page are not redrawn.
+const urTxt = m => m >= 0 ? `${fmtMin(m)} tilbage` : `${fmtMin(-m)} over fristen`;
+const urKlasse = (rest, vindue) => rest < 0 ? "late" : rest <= Math.max(30, vindue * 0.25) ? "cd-warn" : "cd-ok";
+function urFor(r) { return responsUr(r, r.sag ? cases.find(c => c.id === r.sag) : null); }
+function urHtml(r) {
+  const u = urFor(r);
+  if (!u) return "–";
+  if (u.aftale) return `<span class="pill">Efter aftale</span>`;
+  if (u.slut) return u.rest >= 0 ? `<span class="pill gar-on">Startet til tiden</span>` : `<span class="pill late">Startet ${fmtMin(-u.rest)} for sent</span>`;
+  return `<span class="pill cd ${urKlasse(u.rest, u.vindue)}" data-frist="${esc(u.frist)}" data-vindue="${u.vindue}" title="Responsfrist ${esc(dkStamp(u.frist))} (${esc(klasseNavn(u.klasse))})">${urTxt(u.rest)}</span>`;
+}
+// Reports whose deadline is still running, most urgent first
+const loebende = () => reports.map(r => ({ r, u: urFor(r) })).filter(x => x.u && !x.u.aftale && !x.u.slut).sort((a, b) => a.u.rest - b.u.rest);
+setInterval(() => {
+  const nu = stampMin(nowStamp());
+  document.querySelectorAll(".cd[data-frist]").forEach(el => { const rest = stampMin(el.dataset.frist) - nu; el.textContent = urTxt(rest); el.className = `pill cd ${urKlasse(rest, +el.dataset.vindue)}`; });
+}, 30000);
+
+// ---------- MAINTENANCE PLAN ----------
+const eftPill = e => e.status === "bagud" && !e.sidst ? `<span class="pill late">Bagud · intet eftersyn registreret</span>` : e.status === "bagud" ? `<span class="pill late">Bagud ${e.dage === -1 ? "1 dag" : `${-e.dage} dage`}</span>` : e.status === "snart" ? `<span class="pill cd-warn">Om ${e.dage === 1 ? "1 dag" : `${e.dage} dage`}</span>` : `<span class="pill gar-on">OK</span>`;
+function renderEftersyn(body) {
+  const rows = ANLAEG.map(a => ({ a, e: eftersynStatus(cases, a.kode, TODAY) })).sort((x, y) => x.e.naeste.localeCompare(y.e.naeste) || x.a.kode.localeCompare(y.a.kode));
+  const f = state.eftF || "alle", vis = rows.filter(x => f === "alle" || x.e.status === f);
+  const n = k => rows.filter(x => x.e.status === k).length, aar = TODAY.slice(0, 4), udfoert = rows.reduce((t, x) => t + Math.min(RULES.eftersynPrAar, x.e.iAar), 0);
+  body.innerHTML = `
+    <section class="card page-h">${ico("pin", true)}<div><div class="obj">Anlæg</div><h1>Eftersynsplan</h1><div class="hint">Kontrakten dækker ${RULES.eftersynPrAar} eftersyn pr. kryds pr. år. Næste eftersyn forfalder 6 måneder efter det seneste (eller efter idriftsættelsen, hvis der ikke har været et). Afviste sager tæller ikke.</div></div>
+      <div class="act"><div class="seg" role="group" aria-label="Visning"><button data-anlview="liste" aria-pressed="false">Signalanlæg</button><button data-anlview="eftersyn" aria-pressed="true">Eftersynsplan</button></div></div></section>
+    <div class="tiles">
+      <button class="tile" data-eftf="bagud"><span class="tl">Bagud</span><span class="tv">${n("bagud")}</span><span class="ts">kryds, hvor fristen er passeret</span></button>
+      <button class="tile" data-eftf="snart"><span class="tl">Forfalder inden 30 dage</span><span class="tv">${n("snart")}</span><span class="ts">kryds</span></button>
+      <button class="tile" data-eftf="ok"><span class="tl">I orden</span><span class="tv">${n("ok")}</span><span class="ts">kryds</span></button>
+      <button class="tile" data-eftf="alle"><span class="tl">Eftersyn i ${aar}</span><span class="tv">${udfoert} af ${ANLAEG.length * RULES.eftersynPrAar}</span><span class="ts">${Math.round(udfoert / (ANLAEG.length * RULES.eftersynPrAar) * 100)} % af årets eftersyn</span></button>
+    </div>
+    <section class="card"><div class="card-h">${ico("check")}<h2>${{ alle: "Alle kryds", bagud: "Bagud", snart: "Forfalder inden 30 dage", ok: "I orden" }[f]}</h2><span class="meta">${vis.length} kryds, sorteret efter hvornår næste eftersyn forfalder</span>${f !== "alle" ? `<button class="btn link" data-eftf="alle">Vis alle</button>` : ""}</div>
+      <div class="tbl-wrap"><table><thead><tr><th>Kode</th><th>Kryds</th><th>Vejmyndighed</th><th>Seneste eftersyn</th><th>Næste senest</th><th>Status</th><th class="r">Eftersyn i ${aar}</th></tr></thead>
+      <tbody>${vis.map(({ a, e }) => `<tr class="anl-row" data-junc="${esc(a.kode)}" tabindex="0"><td style="color:var(--brand);font-weight:700">${esc(a.kode)}</td><td>${esc(a.navn)}</td><td>${esc(myndighed(a.kode))}</td>
+        <td>${e.sidst ? `${dk(e.sidst.dato)} · <button class="btn link" data-goto="${esc(e.sidst.id)}" style="padding:0">${esc(e.sidst.sagsnr)}</button>` : `<span class="hint">Intet registreret</span>`}</td>
+        <td class="num">${dk(e.naeste)}</td><td>${eftPill(e)}</td><td class="r num">${e.iAar} af ${RULES.eftersynPrAar}</td></tr>`).join("") || `<tr><td colspan="7" class="empty">Ingen kryds.</td></tr>`}</tbody></table></div></section>`;
+  bindJumps(body); bindAnlView(body);
+  body.querySelectorAll("[data-eftf]").forEach(b => b.addEventListener("click", () => { state.eftF = b.dataset.eftf; renderEftersyn(body); }));
+  body.querySelectorAll(".anl-row").forEach(r => r.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); r.click(); } }));
+}
+function bindAnlView(root) { root.querySelectorAll("[data-anlview]").forEach(b => b.addEventListener("click", () => { state.anlView = b.dataset.anlview; render(); })); }
+
+// ---------- SETTLEMENT PER ROAD AUTHORITY ----------
+// Approved cases marked "Betales af: Vejmyndighed", per authority, ready to be invoiced on. The Employer sees
+// every authority; a road authority sees only its own.
+function renderAfregning(body, egen) {
+  const st = state.afr ||= { fra: `${TODAY.slice(0, 4)}-01-01`, til: TODAY };
+  const kilde = egen ? cases.filter(c => c.pub || egenMyndighed(c.anlaeg, egen)).map(c => c.pub ? c : publicCase(c)) : cases;
+  const alle = afregning(kilde).filter(x => !egen || x.myndighed === egen), rows = alle.filter(x => x.dato >= st.fra && x.dato <= st.til);
+  const pr = MYNDIGHEDER.filter(m => m !== HL_MYN && (!egen || m === egen)).map(m => ({ m, list: rows.filter(x => x.myndighed === m) })).filter(x => !egen ? x.list.length : true);
+  const sum = l => l.reduce((t, x) => t + x.beloeb, 0);
+  const months = Array.from({ length: 12 }, (_, i) => addMonths(TODAY.slice(0, 8) + "01", i - 11).slice(0, 7));
+  const forrige = addMonths(TODAY.slice(0, 8) + "01", -1), slutForrige = addMonths(TODAY.slice(0, 8) + "01", 0);
+  const sidsteDag = new Date(Date.UTC(+slutForrige.slice(0, 4), +slutForrige.slice(5, 7) - 1, 0)).toISOString().slice(0, 10);
+  const hlNote = egen === HL_MYN ? `<div class="note">Hovedstadens Letbane betaler som bygherre. Sager med "Betales af: Vejmyndighed" faktureres videre til krydsets egen vejmyndighed, så de står ikke her.</div>` : "";
+  body.innerHTML = `
+    <section class="card page-h">${ico("sheet", true)}<div><div class="obj">Afregning</div><h1>${egen ? `Afregning for ${esc(egen)}` : "Afregning pr. vejmyndighed"}</h1><div class="hint">Godkendte sager, hvor ${egen ? "I betaler" : "vejmyndigheden betaler"} ("Betales af: Vejmyndighed"), efter godkendelsesdato. Beløb ekskl. moms.</div></div></section>
+    ${hlNote}
+    <section class="card" style="margin-bottom:12px"><div class="card-b"><div class="fgrid">
+      <div class="field"><label for="af-fra">Fra</label>${d24("af-fra", st.fra)}</div>
+      <div class="field"><label for="af-til">Til</label>${d24("af-til", st.til)}</div>
+      <div class="field"><span class="lbl">Hurtigvalg</span><div class="row"><button class="btn small" data-afp="${forrige}|${sidsteDag}">Sidste måned</button><button class="btn small" data-afp="${TODAY.slice(0, 4)}-01-01|${TODAY}">I år</button><button class="btn small" data-afp="${+TODAY.slice(0, 4) - 1}-01-01|${+TODAY.slice(0, 4) - 1}-12-31">Sidste år</button></div></div>
+    </div><div class="row" style="margin-top:10px"><button class="btn primary" id="af-vis">Vis perioden</button><button class="btn" id="af-xlsx" ${rows.length ? "" : "disabled"}>Hent som Excel</button><span class="hint">${dk(st.fra)} – ${dk(st.til)} · ${rows.length} ${rows.length === 1 ? "sag" : "sager"} · <b>${kr(sum(rows))}</b></span></div></div></section>
+    ${egen ? "" : `<div class="cols2" style="margin-bottom:12px">
+      <section class="card"><div class="card-h">${ico("sheet")}<h2>Pr. vejmyndighed</h2><span class="meta">${dk(st.fra)} – ${dk(st.til)}</span></div>
+        <div class="tbl-wrap"><table><thead><tr><th>Vejmyndighed</th><th class="r">Sager</th><th class="r">Beløb ekskl. moms</th></tr></thead>
+        <tbody>${pr.map(x => `<tr><td>${esc(x.m)}</td><td class="r num">${x.list.length}</td><td class="r num">${kr(sum(x.list))}</td></tr>`).join("") || `<tr><td colspan="3" class="empty">Ingen sager i perioden.</td></tr>`}
+        ${pr.length ? `<tr><td><b>I alt</b></td><td class="r num"><b>${rows.length}</b></td><td class="r num"><b>${kr(sum(rows))}</b></td></tr>` : ""}</tbody></table></div></section>
+      <section class="card"><div class="card-h">${ico("check")}<h2>Til viderefakturering pr. måned</h2><span class="meta">Seneste 12 måneder, kr ekskl. moms</span></div>
+        ${stackChart(months, [{ navn: "Viderefaktureres", vals: months.map(m => sum(alle.filter(x => x.dato.slice(0, 7) === m))) }], kort, "kr")}</section></div>`}
+    <section class="card"><div class="card-h">${ico("case")}<h2>Sager</h2></div>
+      <div class="tbl-wrap"><table><thead><tr>${egen ? "" : "<th>Vejmyndighed</th>"}<th>Sag</th><th>Kryds</th><th>Type</th><th>Fejl registreret</th><th>Godkendt</th><th class="r">Beløb ekskl. moms</th></tr></thead>
+      <tbody>${rows.map(x => `<tr>${egen ? "" : `<td>${esc(x.myndighed)}</td>`}<td>${egen ? esc(x.c.sagsnr) : `<button class="btn link" data-goto="${esc(x.c.id)}" style="padding:0">${esc(x.c.sagsnr)}</button>`}</td><td><b>${esc(x.c.anlaeg)}</b> ${esc(ANL[x.c.anlaeg]?.navn || "")}</td>
+        <td><span class="tag ${tyClass(x.c.type)}">${x.c.type}</span></td><td class="num">${dk(x.c.dato)}</td><td class="num">${dk(x.dato)}</td><td class="r num">${kr(x.beloeb)}</td></tr>`).join("") || `<tr><td colspan="7" class="empty">Ingen sager i perioden.</td></tr>`}</tbody></table></div></section>`;
+  const vis = () => { const fra = parseDk(document.getElementById("af-fra").value), til = parseDk(document.getElementById("af-til").value);
+    if (!fra || !til || fra > til) return toast("Skriv en gyldig periode (dd.mm.åååå)."); st.fra = fra; st.til = til; renderAfregning(body, egen); };
+  document.getElementById("af-vis").addEventListener("click", vis);
+  body.querySelectorAll("[data-afp]").forEach(b => b.addEventListener("click", () => { [st.fra, st.til] = b.dataset.afp.split("|"); renderAfregning(body, egen); }));
+  document.getElementById("af-xlsx").addEventListener("click", async e => {
+    e.target.disabled = true; e.target.textContent = "Laver filen …";
+    try { await afregningExcel(rows, egen, st); } catch (x) { toast(x.message || "Filen kunne ikke laves."); }
+    finally { e.target.disabled = false; e.target.textContent = "Hent som Excel"; }
+  });
+  bindJumps(body);
+}
+async function afregningExcel(rows, egen, st) {
+  await loadScript("vendor/exceljs.min.js");
+  const wb = new ExcelJS.Workbook(); wb.creator = "Signalservice"; wb.created = new Date();
+  const under = `Godkendt ${dk(st.fra)} - ${dk(st.til)} · Betales af vejmyndigheden · Beløb ekskl. moms · Udtrukket ${dk(TODAY)}`, KR = '#,##0.00 "kr"';
+  const ms = [...new Set(rows.map(x => x.myndighed))].sort((a, b) => a.localeCompare(b, "da"));
+  const ov = ark(wb, "Oversigt", egen ? `Afregning for ${egen}` : "Afregning pr. vejmyndighed", under, [{ t: "Vejmyndighed", w: 30 }, { t: "Sager", w: 10, c: 1 }, { t: "Beløb ekskl. moms", w: 20, f: KR }]);
+  ms.forEach(m => { const l = rows.filter(x => x.myndighed === m); ov.rk([m, l.length, l.reduce((t, x) => t + x.beloeb, 0)]); });
+  const tot = ov.rk(["I alt", rows.length, rows.reduce((t, x) => t + x.beloeb, 0)]); tot.font = { name: "Calibri", size: 10, bold: true };
+  const sg = ark(wb, "Sager", "Sager til viderefakturering", under, [{ t: "Vejmyndighed", w: 26 }, { t: "Sagsnummer", w: 14 }, { t: "Kryds", w: 8 }, { t: "Krydsnavn", w: 34 }, { t: "Type", w: 10 },
+    { t: "Fejl registreret", w: 14, f: "dd-mm-yyyy" }, { t: "Godkendt", w: 12, f: "dd-mm-yyyy" }, { t: "Arbejde", w: 50 }, { t: "Beløb ekskl. moms", w: 18, f: KR }], { xSplit: 2 });
+  rows.forEach(x => sg.rk([x.myndighed, x.c.sagsnr, x.c.anlaeg, ANL[x.c.anlaeg]?.navn || "", x.c.type, xDate(x.c.dato), xDate(x.dato), x.c.arbejde || "", x.beloeb]));
+  const buf = await wb.xlsx.writeBuffer();
+  const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" })), download: `Afregning_${egen ? egen.replace(/\W+/g, "-") + "_" : ""}${st.fra}_${st.til}.xlsx` });
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+  toast(`Afregningen med ${rows.length} ${rows.length === 1 ? "sag" : "sager"} er hentet.`);
+}
+
 // ---------- FAULT REPORTS ----------
 // Road authorities and the Employer report faults in AAMS. ITS gets them in an inbox, opens them
 // (which is recorded) and creates a case from them. Road authorities see only what they reported.
@@ -1816,14 +1927,14 @@ function renderReports(body, role) {
   const sel = list.find(r => r.id === state.rsel);
   const cs = r => r.sag ? cases.find(c => c.id === r.sag) : null;
   const pub = role === "myn";
-  const head = role === "lev" ? ["Fejlmelding", "Fejlmeldt", "Anmelder", "Kryds", "Lokalitet", "Beskrivelse", "Kategorisering", "Observeret", "Filer", "Åbnet af ITS", "ITS sagsnr.", "Start", "Slut"]
+  const head = role === "lev" ? ["Fejlmelding", "Responsfrist", "Fejlmeldt", "Anmelder", "Kryds", "Lokalitet", "Beskrivelse", "Kategorisering", "Observeret", "Filer", "Åbnet af ITS", "ITS sagsnr.", "Start", "Slut"]
     : pub ? ["Fejlmelding", "Fejlmeldt", "Kryds", "Lokalitet", "Beskrivelse", "Kategorisering", "Observeret", "Filer"]
-    : ["Fejlmelding", "Fejlmeldt", "Anmelder", "Kryds", "Beskrivelse", "Kategorisering", "Status"];
+    : ["Fejlmelding", "Fejlmeldt", "Anmelder", "Kryds", "Beskrivelse", "Kategorisering", "Status", "Responsfrist"];
   const row = r => { const c = cs(r), a = `<b>${esc(r.anlaeg)}</b> ${esc(ANL[r.anlaeg]?.navn || "")}`, kat = `${esc(r.fejl?.id || "")} · ${esc(r.fejl?.situation || "")}<br><small class="hint">${esc(r.fejl?.omraade || "")} · ${esc(klasseKort(r.fejl))}</small>`;
-    const cells = role === "lev" ? [esc(r.nr), dkStamp(r.tid), `${esc(r.anmelder.org)}<br><small class="hint">${esc(r.kontakt.navn)}</small>`, a, esc(r.lokalitet), esc(r.beskrivelse), kat, dkStamp(r.observeret), r.filer.length || "–",
+    const cells = role === "lev" ? [esc(r.nr), urHtml(r), dkStamp(r.tid), `${esc(r.anmelder.org)}<br><small class="hint">${esc(r.kontakt.navn)}</small>`, a, esc(r.lokalitet), esc(r.beskrivelse), kat, dkStamp(r.observeret), r.filer.length || "–",
         r.aabnet ? dkStamp(r.aabnet.tid) : `<span class="pill late">Ny</span>`, c ? esc(c.sagsnr) : "–", c?.start ? dkStamp(c.start) : "–", c?.slut ? dkStamp(c.slut) : "–"]
       : pub ? [esc(r.nr), dkStamp(r.tid), a, esc(r.lokalitet), esc(r.beskrivelse), kat, dkStamp(r.observeret), r.filer.length || "–"]
-      : [esc(r.nr), dkStamp(r.tid), `${esc(r.anmelder.org)}<br><small class="hint">${esc(r.kontakt.navn)}</small>`, a, esc(r.beskrivelse), kat, anmStatus(r)];
+      : [esc(r.nr), dkStamp(r.tid), `${esc(r.anmelder.org)}<br><small class="hint">${esc(r.kontakt.navn)}</small>`, a, esc(r.beskrivelse), kat, anmStatus(r), urHtml(r)];
     return `<tr class="anl-row${r.id === state.rsel ? " sel" : ""}${role === "lev" && !r.aabnet ? " unread" : ""}" data-rpick="${esc(r.id)}" tabindex="0">${cells.map(x => `<td>${x}</td>`).join("")}</tr>`; };
   const title = role === "lev" ? "Modtagne fejlmeldinger" : pub ? "Sendte fejlmeldinger" : "Fejlmeldinger";
   const hint = role === "lev" ? "Fejlmeldinger fra vejmyndigheder og Hovedstadens Letbane. Når du åbner en fejlmelding, registreres det. Opret sagen herfra, så overføres oplysningerne."
@@ -1831,6 +1942,7 @@ function renderReports(body, role) {
   const detail = sel ? `<section class="card" style="margin-bottom:12px"><div class="card-h">${ico("form")}<h2>${esc(sel.nr)} · ${esc(sel.anlaeg)} ${esc(ANL[sel.anlaeg]?.navn || "")}</h2>${pub ? "" : `<span class="meta">${anmStatus(sel)}</span>`}</div><div class="card-b">
       <dl class="fields">
         <div><dt>Fejlmeldt</dt><dd>${dkStamp(sel.tid)}</dd></div><div><dt>Fejlen observeret</dt><dd>${dkStamp(sel.observeret)}</dd></div>
+        ${pub ? "" : (u => u && !u.aftale ? `<div><dt>Responsfrist</dt><dd>${dkStamp(u.frist)} <small class="hint">(${esc(klasseNavn(u.klasse))})</small></dd></div><div><dt>Status</dt><dd>${urHtml(sel)}</dd></div>` : "")(urFor(sel))}
         <div><dt>Anmelder</dt><dd>${esc(sel.anmelder.org)}, ${esc(sel.kontakt.navn)}${sel.kontakt.tlf ? `, tlf. ${esc(sel.kontakt.tlf)}` : ""}</dd></div><div><dt>Lokalitet</dt><dd>${esc(sel.lokalitet) || "–"}</dd></div>
         <div class="wide"><dt>Fejltype (Appendix A)</dt><dd>${esc(sel.fejl?.omraade || "")} · ${esc(sel.fejl?.id || "")} ${esc(sel.fejl?.situation || "")} <small class="hint">(${esc(klasseKort(sel.fejl))})</small></dd></div>
         <div class="wide"><dt>Beskrivelse</dt><dd>${esc(sel.beskrivelse)}</dd></div>
@@ -1866,7 +1978,7 @@ function renderReports(body, role) {
 // Form for a new fault report. Road authorities can only pick their own junctions.
 function renderReportForm(body, role) {
   const d = state.rdraft ||= { anlaeg: "", lokalitet: "", fejl: null, observeret: nowLocal(), beskrivelse: "", kontakt: { navn: store.user?.name || "", tlf: "" }, filer: [], err: "" };
-  const egne = role === "myn" ? ANLAEG.filter(a => myndighed(a.kode) === state.myn) : ANLAEG;
+  const egne = role === "myn" ? ANLAEG.filter(a => egenMyndighed(a.kode, state.myn)) : ANLAEG;
   const org = role === "myn" ? state.myn : HL;
   const sit = d.fejl?.omraade ? FEJLKATALOG.filter(f => f.omraade === d.fejl.omraade && !f.kunTilsyn) : [];
   const rt = d.fejl?.id ? FEJL[d.fejl.id] : null;
@@ -1914,16 +2026,16 @@ function renderReportForm(body, role) {
 // In a real system this filtering must happen on the server, so nothing else ever leaves it.
 const mynHead = () => `<section class="card page-h">${ico("pin", true)}<div><div class="obj">Logget ind som</div>
       ${store.mode === "server" ? `<b style="font-size:16px">${esc(state.myn)}</b>` : `<select id="myn" aria-label="Vejmyndighed" style="font-weight:700;font-size:16px;width:auto">${MYNDIGHEDER.map(m => `<option ${m === state.myn ? "selected" : ""}>${esc(m)}</option>`).join("")}</select>`}</div>
-      <div class="hint" style="flex:1;min-width:240px">Du kan melde fejl på anlæg under ${esc(state.myn)} og se færdigbehandlede sager med de beløb, der er godkendt til betaling.${store.mode === "server" ? "" : " I prototypen vælger du myndighed her. I den rigtige løsning har hver myndighed sit eget login."}</div></section>`;
+      <div class="hint" style="flex:1;min-width:240px">Du kan melde fejl på ${state.myn === HL_MYN ? "alle kryds langs letbanen" : `anlæg under ${esc(state.myn)}`} og se færdigbehandlede sager med de beløb, der er godkendt til betaling.${store.mode === "server" ? "" : " I prototypen vælger du myndighed her. I den rigtige løsning har hver myndighed sit eget login."}</div></section>`;
 function renderMyn() {
-  const visible = cases.filter(c => isApproved(c) && myndighed(c.anlaeg) === state.myn).map(publicCase);
+  const visible = cases.filter(c => isApproved(c) && egenMyndighed(c.anlaeg, state.myn)).map(publicCase);
   const mtab = state.mtab || "sager";
-  setNav([["sager", "Afsluttede sager", visible.length], ["ny", "Meld en fejl"], ["sendte", "Sendte fejlmeldinger", myReports().length]], mtab, "mtab", k => { state.mtab = k; render(); });
+  setNav([["sager", "Afsluttede sager", visible.length], ["ny", "Meld en fejl"], ["sendte", "Sendte fejlmeldinger", myReports().length], ["afregning", "Afregning"]], mtab, "mtab", k => { state.mtab = k; render(); });
   if (mtab !== "sager") {
     app.innerHTML = `${mynHead()}<div id="mbody"></div>`;
     document.getElementById("myn")?.addEventListener("change", e => { state.myn = e.target.value; state.msel = null; state.rsel = null; state.rdraft = null; state.mf = newFilter(["godkendt"]); render(); });
     const mb = document.getElementById("mbody");
-    return mtab === "ny" ? renderReportForm(mb, "myn") : renderReports(mb, "myn");
+    return mtab === "ny" ? renderReportForm(mb, "myn") : mtab === "afregning" ? renderAfregning(mb, state.myn) : renderReports(mb, "myn");
   }
   const pane = listPane(visible.map(c => ({ c, checks: [] })), state.mf, { presets: [["alle", "Afsluttede sager", ["godkendt"]]], order: ["godkendt"], labels: { godkendt: "Afsluttet" }, showDev: false, selKey: "msel", defaults: ["godkendt"], obj: state.myn });
   const sel = pane.sel?.c;

@@ -422,6 +422,9 @@ button.tile:hover { border-color: var(--brand); }
 small.hint, .hint small { font-size: 12px; }
 .cols2 { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 12px; align-items: start; }
 @media (max-width: 960px) { .cols2 { grid-template-columns: minmax(0, 1fr); } }
+/* Running response deadline */
+.pill.cd-ok { border-color: var(--brand); color: var(--brand); background: var(--brand-tint); }
+.pill.cd-warn { border-color: var(--warning-dot); color: var(--warning); background: var(--warning-bg); }
 /* Inspections (tilsyn): mobile first, large tap targets */
 .tcols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); gap: 12px; align-items: start; }
 @media (max-width: 960px) { .tcols { grid-template-columns: minmax(0, 1fr); } }

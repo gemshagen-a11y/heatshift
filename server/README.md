@@ -22,6 +22,7 @@ Login sker i to trin: brugernavn og adgangskode, derefter en kode med 6 cifre pr
 npm run admin -- add-user hanne --name "Hanne Jensen" --role kontrol --phone +4512345678
 npm run admin -- add-user its-mads --name "Mads Krogh" --role lev --phone +4523456789
 npm run admin -- add-user herlev --name "Herlev Kommune" --role myn --myndighed "Herlev Kommune" --phone +4534567890
+npm run admin -- add-user hl-drift --name "HL Drift" --role myn --myndighed "Hovedstadens Letbane (HL)" --phone +4545678901
 npm run admin -- list-users
 npm run admin -- set-password hanne
 npm run admin -- disable-user its-mads
@@ -34,7 +35,7 @@ Adgangskoden spørges der om uden at den vises. Den skal være mindst 12 tegn.
 |---|---|---|
 | `kontrol` | Bygherre | Melde fejl, se alle fejlmeldinger og sager, lave tilsyn, godkende, afvise, sende retur, fortryde, regneark, revisionslog |
 | `lev` | ITS Teknik | Se og åbne fejlmeldinger, oprette sager (også fra en fejlmelding), gemme dem undervejs, sende til kontrol, rette og genindsende sager, der er sendt retur |
-| `myn` | Kommune, Vejdirektoratet eller DTU | Melde fejl på egne anlæg, se egne fejlmeldinger, se godkendte sager på egne anlæg i renset form |
+| `myn` | Kommune, Vejdirektoratet, DTU eller Hovedstadens Letbane (HL) | Melde fejl på egne anlæg, se egne fejlmeldinger, se godkendte sager på egne anlæg i renset form, se egen afregning. HL har alle 59 kryds som egne anlæg |
 
 ### Indstillinger (miljøvariabler)
 

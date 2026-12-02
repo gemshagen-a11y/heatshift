@@ -92,7 +92,7 @@ function visibleCases(u) {
   const all = L.allCases();
   if (u.role === "kontrol") return all;
   if (u.role === "lev") return all.map(c => { const x = { ...c }; delete x.overfoert; return x; });
-  return all.filter(c => core.isApproved(c) && core.myndighed(c.anlaeg) === u.myndighed).map(core.publicCase);
+  return all.filter(c => core.isApproved(c) && core.egenMyndighed(c.anlaeg, u.myndighed)).map(core.publicCase);
 }
 // Road authorities see only the reports they made themselves, and not how ITS handles them
 function visibleReports(u) {
