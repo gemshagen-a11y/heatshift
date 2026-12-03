@@ -351,7 +351,7 @@ const routes = [
       upToDate(c, p.rev);
       // photos from the case's inspections may go with the message to ITS
       const files = resolveFiles(u, p.files, L.allTilsyn().filter(t => t.sag === c.id).flatMap(t => t.fotos || []));
-      done(core.decideCase(c, { action: p.action, lines: p.lines, betaler: p.betaler, msg: p.msg, files }));
+      done(core.decideCase(c, { action: p.action, lines: p.lines, msg: p.msg, files }));
       L.saveCase(c); attach(files, c.id);
       if (p.action === "undo") {
         const fakt = L.allFakturaer(), r = core.fakturaVedFortryd(fakt, c, fakWho(u), () => crypto.randomUUID());
@@ -359,7 +359,7 @@ const routes = [
         r.changed.filter(f => f.type === "kredit").forEach(f => L.audit(u, "Kreditnota dannet", c, `${f.nr} for ${f.kreditFor}, ${core.kr(core.fakturaTotal(f).inkl)}`, clientIp(req)));
       }
       const label = { approve: core.STATUS[c.status], retur: "Sendt retur", reject: "Afvist", undo: "Afgørelse fortrudt" }[p.action];
-      L.audit(u, label, c, p.action === "approve" ? `Godkendt ${core.kr(core.approved(c))} af ${core.kr(core.total(c))}, betales af ${c.betaler}` : String(p.msg || "").slice(0, 200), clientIp(req));
+      L.audit(u, label, c, p.action === "approve" ? `Godkendt ${core.kr(core.approved(c))} af ${core.kr(core.total(c))}, faktureres til ${core.betalesAf(c)}` : String(p.msg || "").slice(0, 200), clientIp(req));
     });
     send(res, 200, { id });
   }],

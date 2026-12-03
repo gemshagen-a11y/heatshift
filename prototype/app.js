@@ -510,7 +510,7 @@ function okText(c, dec) {
   return st.some(x => x.rej || x.adj) ? `Godkend delvist: ${kr(decSum(c, dec))}` : `Godkend ${kr(decSum(c, dec))}`;
 }
 function decFor(c) {
-  if (!state.dec[c.id]) state.dec[c.id] = { acc: c.linjer.map(() => true), qty: c.linjer.map(l => l.antal), why: c.linjer.map(() => ""), betaler: c.betaler || DEFAULT_BETALER[c.type] || "", msg: "", filer: [], err: "" };
+  if (!state.dec[c.id]) state.dec[c.id] = { acc: c.linjer.map(() => true), qty: c.linjer.map(l => l.antal), why: c.linjer.map(() => ""), msg: "", filer: [], err: "" };
   return state.dec[c.id];
 }
 
@@ -520,7 +520,7 @@ function confirmHtml(c, dec, checks) {
   const ok = dec.confirm === "ok";
   return `<div class="confirm" role="alertdialog" aria-labelledby="cf-t">
     <b id="cf-t">${ok ? "Er du sikker på, at du vil godkende?" : "Er du sikker på, at du vil afvise hele sagen?"}</b>
-    <span>${ok ? `${esc(c.sagsnr)} godkendes med <b>${kr(decSum(c, dec))}</b> af ${kr(total(c))}. Betales af ${esc(dec.betaler)}.` : `${esc(c.sagsnr)} afvises, og ITS Teknik får ingen betaling for sagen.`}</span>
+    <span>${ok ? `${esc(c.sagsnr)} godkendes med <b>${kr(decSum(c, dec))}</b> af ${kr(total(c))}. Faktureres til ${esc(betalesAf(c))}.` : `${esc(c.sagsnr)} afvises, og ITS Teknik får ingen betaling for sagen.`}</span>
     ${ok && fejl.length ? `<span class="fejl-note"><b>Sagen har ${fejl.length} fejl:</b> ${fejl.map(r => esc(r.title)).join(", ")}.</span>` : ""}
     <span style="font-size:13px;color:var(--muted)">Du kan fortryde bagefter.</span>
     <div class="row"><button class="btn ${ok ? "go" : "stop"}" id="cf-yes">${ok ? "Ja, godkend" : "Ja, afvis sagen"}</button><button class="btn" id="cf-no">Annullér</button></div>
@@ -535,7 +535,7 @@ function caseFile(c, checks) {
   const nFejl = checks.filter(r => r.level === "fejl").length;
   const nAdv = checks.filter(r => r.level === "advarsel").length;
   const decision = open ? `
-        <div class="field"><label for="d-betaler">Hvem skal betale</label><select id="d-betaler">${BETALERE.map(b => `<option ${b === dec.betaler ? "selected" : ""}>${b}</option>`).join("")}</select><span class="hint">Forslag ud fra sagstypen. Kommer med i regnearket. Faktureringen følger ikke feltet: alle godkendte sager undtagen garanti faktureres til krydsets vejmyndighed.</span></div>
+        
         <div class="field"><label for="d-msg">Besked til leverandøren</label>
           <textarea id="d-msg" rows="3" placeholder="Fx: Send foto af det defekte modul og serienummer på det nye.">${esc(dec.msg)}</textarea>
           <span class="hint">Påkrævet når du sender retur eller afviser.</span></div>
@@ -548,7 +548,7 @@ function caseFile(c, checks) {
           <button class="btn stop" id="d-no">Afvis hele sagen</button>
         </div>`}` : `
         <div class="verdict ${c.status}">
-          ${c.status === "igang" ? "<b>Sagen er i gang hos ITS Teknik.</b> Den er ikke sendt til kontrol endnu. Du kan følge den, men ikke afgøre den." : c.status === "retur" ? "<b>Afventer ITS Teknik.</b> Sagen kommer tilbage i din kø, når de har rettet og genindsendt den." : `<b>${STATUS[c.status]}</b><br>Godkendt beløb ${kr(approved(c))}${c.betaler ? `<br>Betales af ${esc(c.betaler)}` : ""}`}
+          ${c.status === "igang" ? "<b>Sagen er i gang hos ITS Teknik.</b> Den er ikke sendt til kontrol endnu. Du kan følge den, men ikke afgøre den." : c.status === "retur" ? "<b>Afventer ITS Teknik.</b> Sagen kommer tilbage i din kø, når de har rettet og genindsendt den." : `<b>${STATUS[c.status]}</b><br>Godkendt beløb ${kr(approved(c))}<br>Betales af ${esc(betalesAf(c))}`}
         </div>
         ${c.status === "igang" ? "" : DONE.includes(c.status) ? `${fakInfo(c)}<p class="hint" style="margin:0">Du kan altid fortryde afgørelsen. Sagen åbner igen med dine valg på posterne, så du kan rette dem.</p>
           <button class="btn" id="d-undo">Fortryd afgørelsen og ret sagen</button>` : `<p class="hint" style="margin:0">ITS kan rette sagen, indtil de genindsender den. Fortryder du, låses sagen igen for ITS.</p><button class="btn" id="d-undo">Fortryd "send retur" og hent sagen tilbage</button>`}`;
@@ -573,7 +573,7 @@ function bindDecision(c) {
       // reopen with the previous choices per post, so they can be adjusted
       const prev = {
         acc: c.linjer.map(l => wasAfvist || wasRetur || !l.afvist), qty: c.linjer.map(l => l.gAntal ?? l.antal), why: c.linjer.map(l => wasAfvist ? "" : l.komm || ""),
-        betaler: c.betaler || DEFAULT_BETALER[c.type] || "", msg: "", filer: [], err: "", confirm: null,
+        msg: "", filer: [], err: "", confirm: null,
       };
       try { c = await store.decide(c, { action: "undo" }); } catch (e) { return toast(e.message); }
       state.dec[c.id] = prev; reveal(c); render();
@@ -609,14 +609,13 @@ function bindDecision(c) {
     ta.addEventListener("focus", () => grow(ta));
     ta.addEventListener("input", () => { dec.why[+ta.dataset.why] = ta.value; grow(ta); });
   });
-  document.getElementById("d-betaler").addEventListener("change", e => { dec.betaler = e.target.value; if (dec.confirm) { dec.confirm = null; rerender(); } });
   document.getElementById("d-msg").addEventListener("input", e => dec.msg = e.target.value);
   document.getElementById("d-filer").addEventListener("change", e => { dec.filer.push(...[...e.target.files].map(f => ({ id: null, name: f.name, blob: f }))); rerender(); });
   const fail = msg => { dec.err = msg; rerender(); };
   // Sends the decision; the same rules run again in the store (and on the server)
   const send = async (action, done) => {
     try {
-      const res = await store.decide(c, { action, betaler: dec.betaler, msg: dec.msg, files: dec.filer, lines: c.linjer.map((l, i) => ({ acc: dec.acc[i], qty: dec.qty[i], why: dec.why[i] })) });
+      const res = await store.decide(c, { action, msg: dec.msg, files: dec.filer, lines: c.linjer.map((l, i) => ({ acc: dec.acc[i], qty: dec.qty[i], why: dec.why[i] })) });
       delete state.dec[c.id]; toast(done(res)); render();
     } catch (e) {
       // the case was changed by someone else: the data is reloaded, so start the decision again on the new version
@@ -648,7 +647,7 @@ function bindDecision(c) {
 
 // ---------- SPREADSHEET ----------
 const SHEET_HEAD = ["Sagsnummer", "Godkendt beløb", "Vejmyndighed", "Betaler", "Jobtype"];
-const sheetCells = c => [c.sagsnr, approved(c).toFixed(2).replace(".", ","), myndighed(c.anlaeg), c.betaler, c.type];
+const sheetCells = c => [c.sagsnr, approved(c).toFixed(2).replace(".", ","), myndighed(c.anlaeg), betalesAf(c), c.type];
 function renderRegneark(body) {
   const rows = cases.filter(c => isApproved(c) || c.overfoert).sort((a, b) => a.dato.localeCompare(b.dato));
   const nye = rows.filter(c => sheetPending(c) && !c.overfoert);
@@ -658,7 +657,7 @@ function renderRegneark(body) {
     <section class="card page-h">${ico("sheet", true)}<div><div class="obj">Regneark</div><h1>Godkendte sager til regnearket</h1>
       <div class="hint">Sagsnummer, godkendt beløb, vejmyndighed, betaler og jobtype. Systemet husker, hvad der er overført.</div></div></section>
     ${korr.length ? `<div class="korr"><b>${korr.length} ${korr.length === 1 ? "sag er" : "sager er"} ændret efter overførsel. Ret ${korr.length === 1 ? "rækken" : "rækkerne"} i regnearket:</b>
-      ${korr.map(c => `<div class="row" style="justify-content:space-between"><span><span class="mono">${esc(c.sagsnr)}</span>: ${kr(c.overfoert.beloeb)} → <b>${kr(approved(c))}</b>${c.overfoert.betaler !== c.betaler && isApproved(c) ? `, betaler ${esc(c.overfoert.betaler)} → <b>${esc(c.betaler)}</b>` : ""}${isApproved(c) ? "" : " (sagen er genåbnet eller afvist)"}</span><button class="btn small" data-fixed="${c.id}">Markér som rettet</button></div>`).join("")}</div>` : ""}
+      ${korr.map(c => `<div class="row" style="justify-content:space-between"><span><span class="mono">${esc(c.sagsnr)}</span>: ${kr(c.overfoert.beloeb)} → <b>${kr(approved(c))}</b>${isApproved(c) ? "" : " (sagen er genåbnet eller afvist)"}</span><button class="btn small" data-fixed="${c.id}">Markér som rettet</button></div>`).join("")}</div>` : ""}
     <section class="card"><div class="card-h toolbar">
       <div class="seg" role="group" aria-label="Vis"><button data-only="1" aria-pressed="${state.onlyNew}">Ikke overført (${nye.length})</button><button data-only="0" aria-pressed="${!state.onlyNew}">Alle godkendte (${rows.filter(isApproved).length})</button></div>
       <button class="btn primary" id="copy-new" ${nye.length ? "" : "disabled"}>Kopiér ${nye.length} nye ${nye.length === 1 ? "række" : "rækker"} og markér som overført</button>
@@ -667,7 +666,7 @@ function renderRegneark(body) {
     <div id="copyarea" style="padding:0 16px"></div>
     <div class="tbl-wrap"><table class="sheet">
       <thead><tr>${SHEET_HEAD.map((h, i) => `<th class="${i === 1 ? "r" : ""}">${h}</th>`).join("")}<th>Overført</th></tr></thead>
-      <tbody>${list.map(c => `<tr class="${c.overfoert && !sheetPending(c) ? "done" : ""}"><td><button class="btn link" data-open="${c.id}">${esc(c.sagsnr)}</button></td><td class="r num">${kr(approved(c))}</td><td>${esc(myndighed(c.anlaeg))}</td><td>${esc(c.betaler)}</td><td><span class="tag ${tyClass(c.type)}">${c.type}</span>${c.status === "delvis" ? " (delvis)" : ""}</td><td>${!c.overfoert ? "Nej" : sheetPending(c) ? "Ændret" : "Ja"}</td></tr>`).join("") || `<tr><td colspan="6" class="empty">Alle godkendte sager er overført.</td></tr>`}</tbody>
+      <tbody>${list.map(c => `<tr class="${c.overfoert && !sheetPending(c) ? "done" : ""}"><td><button class="btn link" data-open="${c.id}">${esc(c.sagsnr)}</button></td><td class="r num">${kr(approved(c))}</td><td>${esc(myndighed(c.anlaeg))}</td><td>${esc(betalesAf(c))}</td><td><span class="tag ${tyClass(c.type)}">${c.type}</span>${c.status === "delvis" ? " (delvis)" : ""}</td><td>${!c.overfoert ? "Nej" : sheetPending(c) ? "Ændret" : "Ja"}</td></tr>`).join("") || `<tr><td colspan="6" class="empty">Alle godkendte sager er overført.</td></tr>`}</tbody>
       <tfoot><tr><td>I alt</td><td class="r num">${kr(list.reduce((s, c) => s + approved(c), 0))}</td><td colspan="4"></td></tr></tfoot>
     </table></div></section>`;
   body.querySelectorAll("[data-open]").forEach(b => b.addEventListener("click", () => { state.tab = "sager"; reveal(cases.find(x => x.id === b.dataset.open)); render(); }));
@@ -2258,8 +2257,6 @@ function renderMynOkonomi(body) {
   document.getElementById("mo-xlsx").addEventListener("click", e => fakExcelKnap(e.target, egne.slice().sort(fakSort), `Fakturaer til ${state.myn}`, `Fakturaer_${state.myn}_${TODAY}`));
   bindFak(body, () => render()); bindTips(body);
 }
-// Damage cases are paid by the road authority, which recovers the cost from the party at fault or its insurer
-const betalesAf = c => c.type === "Garanti" ? "ITS Teknik (garanti)" : myndighed(c.anlaeg);
 const skadeNote = c => `<b>Skadesag.</b> I betaler reparationen via fakturaen og kan selv opkræve skadevolderen eller forsikringen.${c.anmelder?.ref ? ` Anmelder: ${esc(c.anmelder.navn || c.anmelder.type)}, ref. ${esc(c.anmelder.ref)}.` : ""} Fotos og øvrig dokumentation ligger på sagen.`;
 function skadeHtml(egne) {
   const l = egne.filter(f => f.type === "faktura" && f.sendt).flatMap(f => f.linjer.filter(x => x.type === "Skade" && linjeSum(egne, x.sag) > 0).map(x => ({ f, x, c: cases.find(c => c.id === x.sag) })));

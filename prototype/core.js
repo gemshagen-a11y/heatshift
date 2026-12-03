@@ -199,8 +199,6 @@ const tyClass = t => TYPE_SLUG[t] ? `ty ty-${TYPE_SLUG[t]}` : "";
 const NO_ANM_DOC = ["Skade", "Garanti", "Eftersyn"];
 const ANMELDERE = ["Vejmyndighed", "Politi", "OCC", "Bygherre", "Andet"];
 const SIEMENS = ["Ja", "Nej", "OCC ved det ikke"];
-const BETALERE = ["Bygherre", "Vejmyndighed", "Skadevolder / forsikring", "Leverandør (garanti)"];
-const DEFAULT_BETALER = { Drift: "Bygherre", Eftersyn: "Bygherre", Skade: "Skadevolder / forsikring", Garanti: "Leverandør (garanti)" };
 const STATUS = { igang: "I gang hos ITS", afventer: "Til kontrol", retur: "Hos leverandør", godkendt: "Godkendt", delvis: "Delvist godkendt", afvist: "Afvist" };
 const DONE = ["godkendt", "delvis", "afvist"];
 const LEV = "ITS Teknik", BYG = "Bygherre";
@@ -391,25 +389,25 @@ function responsTid(c) {
 const L = (post, antal, o) => ({ post, antal, pris: POST[post].pris, afvist: false, gAntal: null, komm: "", ...o });
 const sent = (dato, tid, extra) => [{ fra: LEV, tid: `${dato} ${tid}`, handling: "Indsendt", tekst: "", filer: [] }, ...(extra || [])];
 const SEED = [
-  { id: "h7", anmFiler: ["OCC_fejlmelding_feb.pdf"], sagsnr: "ITS-26-0218", anlaeg: "L14", dato: "2026-02-10", tid: "07:40", anmelder: { type: "OCC", navn: "OCC, vagthavende", ref: "OCC-26-02-044", siemens: "Ja", siemensRef: "SCS 4398811" }, type: "Drift", fejl: { omraade: "Detectors", situation: "Missing demand of vehicles (missing activation of signal group)" }, start: "2026-02-10 08:25", slut: "2026-02-10 10:10", anmeldelse: "Letbanen får ikke grønt fra nord.", arbejde: "Radar 2 (mast 2.1) defekt. Udskiftet og kalibreret.", tekniker: "Mads Krogh", linjer: [L("x.5.1.2", 1), L("x.5.3.40", 1)], filer: ["foto_radar_feb.jpg"], status: "godkendt", betaler: "Bygherre", eksporteret: true,
+  { id: "h7", anmFiler: ["OCC_fejlmelding_feb.pdf"], sagsnr: "ITS-26-0218", anlaeg: "L14", dato: "2026-02-10", tid: "07:40", anmelder: { type: "OCC", navn: "OCC, vagthavende", ref: "OCC-26-02-044", siemens: "Ja", siemensRef: "SCS 4398811" }, type: "Drift", fejl: { omraade: "Detectors", situation: "Missing demand of vehicles (missing activation of signal group)" }, start: "2026-02-10 08:25", slut: "2026-02-10 10:10", anmeldelse: "Letbanen får ikke grønt fra nord.", arbejde: "Radar 2 (mast 2.1) defekt. Udskiftet og kalibreret.", tekniker: "Mads Krogh", linjer: [L("x.5.1.2", 1), L("x.5.3.40", 1)], filer: ["foto_radar_feb.jpg"], status: "godkendt", eksporteret: true,
     udskiftninger: [{ type: "radar", fjern: "L14/M2.1/2", aarsag: "Defekt komponent", serie: "RAD-26-10233", brugt: false, restLevetid: null }],
     log: sent("2026-02-10", "13:20", [{ fra: BYG, tid: "2026-02-12 09:00", handling: "Godkendt", tekst: "", filer: [] }]) },
-  { id: "h8", anmFiler: ["OCC_fejlmelding_jun.pdf"], sagsnr: "ITS-26-0655", anlaeg: "L14", dato: "2026-06-18", tid: "16:05", anmelder: { type: "OCC", navn: "OCC, vagthavende", ref: "OCC-26-06-129", siemens: "Ja", siemensRef: "SCS 4430267" }, type: "Drift", fejl: { omraade: "Detectors", situation: "Missing demand of vehicles (missing activation of signal group)" }, start: "2026-06-18 17:40", slut: "2026-06-18 19:00", anmeldelse: "Letbanen får ikke grønt fra nord.", arbejde: "Radar 2 (mast 2.1) defekt igen. Udskiftet.", tekniker: "Ali Demir", linjer: [L("x.4.1.3", 1), L("x.5.3.40", 1), L("x.5.1.3", 1)], filer: ["foto_radar_jun.jpg"], status: "godkendt", betaler: "Bygherre", eksporteret: true,
+  { id: "h8", anmFiler: ["OCC_fejlmelding_jun.pdf"], sagsnr: "ITS-26-0655", anlaeg: "L14", dato: "2026-06-18", tid: "16:05", anmelder: { type: "OCC", navn: "OCC, vagthavende", ref: "OCC-26-06-129", siemens: "Ja", siemensRef: "SCS 4430267" }, type: "Drift", fejl: { omraade: "Detectors", situation: "Missing demand of vehicles (missing activation of signal group)" }, start: "2026-06-18 17:40", slut: "2026-06-18 19:00", anmeldelse: "Letbanen får ikke grønt fra nord.", arbejde: "Radar 2 (mast 2.1) defekt igen. Udskiftet.", tekniker: "Ali Demir", linjer: [L("x.4.1.3", 1), L("x.5.3.40", 1), L("x.5.1.3", 1)], filer: ["foto_radar_jun.jpg"], status: "godkendt", eksporteret: true,
     udskiftninger: [{ type: "radar", fjern: "h7/0", aarsag: "Defekt komponent", serie: "RAD-26-11870", brugt: false, restLevetid: null }],
     log: sent("2026-06-19", "08:10", [{ fra: BYG, tid: "2026-06-22 10:40", handling: "Godkendt", tekst: "", filer: [] }]) },
-  { id: "h1", anmFiler: ["serviceplan_2026.pdf"], sagsnr: "ITS-26-0412", anlaeg: "GL9", dato: "2026-03-12", tid: "09:00", anmelder: { type: "Bygherre", navn: "Serviceplan", ref: "" }, type: "Eftersyn", fejl: null, start: "2026-03-12 09:00", slut: "2026-03-12 12:30", anmeldelse: "Planlagt forårseftersyn.", arbejde: "Eftersyn udført jf. tjekliste. Lamper, knapper og detektorer testet.", tekniker: "Jonas Hviid", linjer: [L("x.5.7.4", 1)], filer: ["tjekliste_GL9_marts.pdf"], status: "godkendt", betaler: "Bygherre", eksporteret: true,
+  { id: "h1", anmFiler: ["serviceplan_2026.pdf"], sagsnr: "ITS-26-0412", anlaeg: "GL9", dato: "2026-03-12", tid: "09:00", anmelder: { type: "Bygherre", navn: "Serviceplan", ref: "" }, type: "Eftersyn", fejl: null, start: "2026-03-12 09:00", slut: "2026-03-12 12:30", anmeldelse: "Planlagt forårseftersyn.", arbejde: "Eftersyn udført jf. tjekliste. Lamper, knapper og detektorer testet.", tekniker: "Jonas Hviid", linjer: [L("x.5.7.4", 1)], filer: ["tjekliste_GL9_marts.pdf"], status: "godkendt", eksporteret: true,
     log: sent("2026-03-12", "15:10", [{ fra: BYG, tid: "2026-03-16 08:40", handling: "Godkendt", tekst: "", filer: [] }]) },
-  { id: "h6", anmFiler: ["serviceplan_2026.pdf"], sagsnr: "ITS-26-0941", anlaeg: "B5", dato: "2026-09-02", tid: "07:30", anmelder: { type: "Bygherre", navn: "Serviceplan", ref: "" }, type: "Eftersyn", fejl: null, start: "2026-09-02 07:30", slut: "2026-09-02 10:45", anmeldelse: "Planlagt efterårseftersyn.", arbejde: "Eftersyn udført jf. tjekliste. Detektorer justeret.", tekniker: "Jonas Hviid", linjer: [L("x.5.7.4", 1)], filer: ["tjekliste_B5_sept.pdf"], status: "godkendt", betaler: "Bygherre", eksporteret: true,
+  { id: "h6", anmFiler: ["serviceplan_2026.pdf"], sagsnr: "ITS-26-0941", anlaeg: "B5", dato: "2026-09-02", tid: "07:30", anmelder: { type: "Bygherre", navn: "Serviceplan", ref: "" }, type: "Eftersyn", fejl: null, start: "2026-09-02 07:30", slut: "2026-09-02 10:45", anmeldelse: "Planlagt efterårseftersyn.", arbejde: "Eftersyn udført jf. tjekliste. Detektorer justeret.", tekniker: "Jonas Hviid", linjer: [L("x.5.7.4", 1)], filer: ["tjekliste_B5_sept.pdf"], status: "godkendt", eksporteret: true,
     log: sent("2026-09-02", "14:30", [{ fra: BYG, tid: "2026-09-04 10:15", handling: "Godkendt", tekst: "", filer: [] }]) },
-  { id: "h2", anmFiler: ["serviceplan_2026.pdf"], sagsnr: "ITS-26-0988", anlaeg: "GL9", dato: "2026-09-08", tid: "08:30", anmelder: { type: "Bygherre", navn: "Serviceplan", ref: "" }, type: "Eftersyn", fejl: null, start: "2026-09-08 08:30", slut: "2026-09-08 11:40", anmeldelse: "Planlagt efterårseftersyn.", arbejde: "Eftersyn udført jf. tjekliste. 1 LED-lampe skiftet (indeholdt).", tekniker: "Jonas Hviid", linjer: [L("x.5.7.4", 1)], filer: ["tjekliste_GL9_sept.pdf"], status: "godkendt", betaler: "Bygherre", eksporteret: true,
+  { id: "h2", anmFiler: ["serviceplan_2026.pdf"], sagsnr: "ITS-26-0988", anlaeg: "GL9", dato: "2026-09-08", tid: "08:30", anmelder: { type: "Bygherre", navn: "Serviceplan", ref: "" }, type: "Eftersyn", fejl: null, start: "2026-09-08 08:30", slut: "2026-09-08 11:40", anmeldelse: "Planlagt efterårseftersyn.", arbejde: "Eftersyn udført jf. tjekliste. 1 LED-lampe skiftet (indeholdt).", tekniker: "Jonas Hviid", linjer: [L("x.5.7.4", 1)], filer: ["tjekliste_GL9_sept.pdf"], status: "godkendt", eksporteret: true,
     log: sent("2026-09-08", "14:00", [{ fra: BYG, tid: "2026-09-10 09:05", handling: "Godkendt", tekst: "", filer: [] }]) },
-  { id: "h5", udskiftninger: [{ type: "h3", fjern: "L3/M1.1/1", aarsag: "Defekt komponent", serie: "H3-26-30021", brugt: false, restLevetid: null }], anmFiler: ["mail_LTK_fejlmelding.eml"], sagsnr: "ITS-26-1121", anlaeg: "L3", dato: "2026-10-15", tid: "08:00", anmelder: { type: "Vejmyndighed", navn: "Lyngby-Taarbæk Kommune, Trafik", ref: "LTK-26-5502" }, type: "Drift", fejl: { omraade: "Signal units", situation: "1st red light out in a signal group" }, start: "2026-10-15 13:00", slut: "2026-10-15 16:00", anmeldelse: "Signalhoved for venstresving viser svagt rødt lys.", arbejde: "Flere LED-moduler udbrændt. Signalhoved udskiftet og anlæg testet.", tekniker: "Sara Lund", linjer: [L("x.5.1.2", 4, { gAntal: 3, komm: "Montage af ét signalhoved er normeret til 3 timer." }), L("x.5.3.16", 1), L("x.5.5.2", 1), L("x.5.2.3", 3), L("x.5.2.2", 2, { afvist: true, komm: "Liftbil ikke nødvendig. Signalhovedet sidder i 3 m højde på eksisterende mast." })], filer: ["foto_gammelt_signalhoved.jpg", "foto_nyt_signalhoved.jpg"], status: "delvis", betaler: "Vejmyndighed", eksporteret: true,
+  { id: "h5", udskiftninger: [{ type: "h3", fjern: "L3/M1.1/1", aarsag: "Defekt komponent", serie: "H3-26-30021", brugt: false, restLevetid: null }], anmFiler: ["mail_LTK_fejlmelding.eml"], sagsnr: "ITS-26-1121", anlaeg: "L3", dato: "2026-10-15", tid: "08:00", anmelder: { type: "Vejmyndighed", navn: "Lyngby-Taarbæk Kommune, Trafik", ref: "LTK-26-5502" }, type: "Drift", fejl: { omraade: "Signal units", situation: "1st red light out in a signal group" }, start: "2026-10-15 13:00", slut: "2026-10-15 16:00", anmeldelse: "Signalhoved for venstresving viser svagt rødt lys.", arbejde: "Flere LED-moduler udbrændt. Signalhoved udskiftet og anlæg testet.", tekniker: "Sara Lund", linjer: [L("x.5.1.2", 4, { gAntal: 3, komm: "Montage af ét signalhoved er normeret til 3 timer." }), L("x.5.3.16", 1), L("x.5.5.2", 1), L("x.5.2.3", 3), L("x.5.2.2", 2, { afvist: true, komm: "Liftbil ikke nødvendig. Signalhovedet sidder i 3 m højde på eksisterende mast." })], filer: ["foto_gammelt_signalhoved.jpg", "foto_nyt_signalhoved.jpg"], status: "delvis", eksporteret: true,
     log: sent("2026-10-15", "16:20", [{ fra: BYG, tid: "2026-10-17 10:30", handling: "Delvist godkendt", tekst: "Post 2.05 afvist og antal justeret på post 2.03. Se kommentarerne på linjerne.", filer: [] }]) },
-  { id: "h3", anmFiler: ["mail_herlev_fejlmelding.eml"], sagsnr: "ITS-26-1162", anlaeg: "H4", dato: "2026-10-21", tid: "10:40", anmelder: { type: "Vejmyndighed", navn: "Herlev Kommune, Vej & Park", ref: "HK-2026-3318" }, type: "Drift", fejl: { omraade: "Junction (RTSS)", situation: "RTSS powered off" }, start: "2026-10-21 11:25", slut: "2026-10-21 13:10", anmeldelse: "Mørkt anlæg, Herlev Hovedgade.", arbejde: "Fejlsøgt styreapparat. Sikring udløst pga. fugt i kabelskab. Tørret ud og genstartet.", tekniker: "Mads Krogh", linjer: [L("x.5.1.2", 2)], filer: ["foto_kabelskab.jpg", "mail_herlev.eml"], status: "godkendt", betaler: "Vejmyndighed", eksporteret: false,
+  { id: "h3", anmFiler: ["mail_herlev_fejlmelding.eml"], sagsnr: "ITS-26-1162", anlaeg: "H4", dato: "2026-10-21", tid: "10:40", anmelder: { type: "Vejmyndighed", navn: "Herlev Kommune, Vej & Park", ref: "HK-2026-3318" }, type: "Drift", fejl: { omraade: "Junction (RTSS)", situation: "RTSS powered off" }, start: "2026-10-21 11:25", slut: "2026-10-21 13:10", anmeldelse: "Mørkt anlæg, Herlev Hovedgade.", arbejde: "Fejlsøgt styreapparat. Sikring udløst pga. fugt i kabelskab. Tørret ud og genstartet.", tekniker: "Mads Krogh", linjer: [L("x.5.1.2", 2)], filer: ["foto_kabelskab.jpg", "mail_herlev.eml"], status: "godkendt", eksporteret: false,
     log: sent("2026-10-21", "15:05", [{ fra: BYG, tid: "2026-10-23 09:12", handling: "Godkendt", tekst: "", filer: [] }]) },
-  { id: "h4", udskiftninger: [{ type: "st_lav", fjern: "G6/M1.1", aarsag: "Påkørsel", serie: "STL-26-00412", brugt: false, restLevetid: null }], sagsnr: "ITS-26-1187", anlaeg: "G6", dato: "2026-10-24", tid: "02:40", anmelder: { type: "Politi", navn: "Københavns Vestegns Politi", ref: "J.nr. 0100-84321-00917-26" }, type: "Skade", fejl: { omraade: "Signal poles", situation: "Damaged pole (risk of tilting or hazard)" }, start: "2026-10-24 03:25", slut: "2026-10-24 04:35", anmeldelse: "Signalmast påkørt i Buddinge Rundkørslen. Mast ligger på cykelstien.", arbejde: "Pladsen sikret og afspærret. Mast nr. 4 fjernet, ny mast og fundament etableret, signalhoved genmonteret og anlæg testet.", tekniker: "Sara Lund", linjer: [L("x.4.1.3", 1), L("x.5.2.3", 2), L("x.5.3.7", 1), L("x.5.5.6", 1), L("x.5.2.2", 2), L("x.5.1.3", 3)], filer: ["foto_1.jpg", "foto_2.jpg", "foto_3.jpg", "foto_ny_mast.jpg", "politirapport.pdf"], status: "godkendt", betaler: "Skadevolder / forsikring", eksporteret: false,
+  { id: "h4", udskiftninger: [{ type: "st_lav", fjern: "G6/M1.1", aarsag: "Påkørsel", serie: "STL-26-00412", brugt: false, restLevetid: null }], sagsnr: "ITS-26-1187", anlaeg: "G6", dato: "2026-10-24", tid: "02:40", anmelder: { type: "Politi", navn: "Københavns Vestegns Politi", ref: "J.nr. 0100-84321-00917-26" }, type: "Skade", fejl: { omraade: "Signal poles", situation: "Damaged pole (risk of tilting or hazard)" }, start: "2026-10-24 03:25", slut: "2026-10-24 04:35", anmeldelse: "Signalmast påkørt i Buddinge Rundkørslen. Mast ligger på cykelstien.", arbejde: "Pladsen sikret og afspærret. Mast nr. 4 fjernet, ny mast og fundament etableret, signalhoved genmonteret og anlæg testet.", tekniker: "Sara Lund", linjer: [L("x.4.1.3", 1), L("x.5.2.3", 2), L("x.5.3.7", 1), L("x.5.5.6", 1), L("x.5.2.2", 2), L("x.5.1.3", 3)], filer: ["foto_1.jpg", "foto_2.jpg", "foto_3.jpg", "foto_ny_mast.jpg", "politirapport.pdf"], status: "godkendt", eksporteret: false,
     log: sent("2026-10-24", "11:30", [{ fra: BYG, tid: "2026-10-26 08:55", handling: "Godkendt", tekst: "Sendes videre til regres hos skadevolders forsikring.", filer: [] }]) },
-  { id: "c4", udskiftninger: [{ type: "tryk", fjern: "B3/M1.1/2", aarsag: "Påkørsel", serie: "TRY-26-77310", brugt: false, restLevetid: null }], sagsnr: "ITS-26-1191", anlaeg: "B3", dato: "2026-10-22", tid: "17:50", anmelder: { type: "Politi", navn: "Københavns Vestegns Politi", ref: "J.nr. 0100-84321-00954-26" }, type: "Skade", fejl: { omraade: "Pedestrian push buttons", situation: "Damaged or open" }, start: "2026-10-22 18:35", slut: "2026-10-22 20:00", anmeldelse: "Påkørt trykknapstander, Park Allé.", arbejde: "Stander rettet op, trykknapboks udskiftet.", tekniker: "Ali Demir", linjer: [L("x.4.1.3", 1), L("x.5.3.20", 1), L("x.5.1.3", 1.5)], filer: ["foto_efter.jpg"], status: "retur", betaler: "", eksporteret: false,
+  { id: "c4", udskiftninger: [{ type: "tryk", fjern: "B3/M1.1/2", aarsag: "Påkørsel", serie: "TRY-26-77310", brugt: false, restLevetid: null }], sagsnr: "ITS-26-1191", anlaeg: "B3", dato: "2026-10-22", tid: "17:50", anmelder: { type: "Politi", navn: "Københavns Vestegns Politi", ref: "J.nr. 0100-84321-00954-26" }, type: "Skade", fejl: { omraade: "Pedestrian push buttons", situation: "Damaged or open" }, start: "2026-10-22 18:35", slut: "2026-10-22 20:00", anmeldelse: "Påkørt trykknapstander, Park Allé.", arbejde: "Stander rettet op, trykknapboks udskiftet.", tekniker: "Ali Demir", linjer: [L("x.4.1.3", 1), L("x.5.3.20", 1), L("x.5.1.3", 1.5)], filer: ["foto_efter.jpg"], status: "retur", eksporteret: false,
     log: sent("2026-10-23", "08:15", [{ fra: BYG, tid: "2026-10-24 13:20", handling: "Sendt retur", tekst: "Der mangler fotos af skaden før udbedring, og politiets kvittering. Vi skal bruge begge dele til regres. Se skabelonen for fotodokumentation.", filer: ["skabelon_fotodokumentation.pdf"] }]) },
   { id: "c1", udskiftninger: [{ type: "radar", fjern: "h8/0", aarsag: "Defekt komponent", serie: "RAD-26-12544", brugt: false, restLevetid: null }, { type: "udgang", fjern: "L14/S/udgang1", aarsag: "Defekt komponent", serie: "UDG-26-55120", brugt: false, restLevetid: null }], anmFiler: ["OCC_fejlmelding.pdf"], sagsnr: "ITS-26-1190", anlaeg: "L14", dato: "2026-10-23", tid: "10:15", anmelder: { type: "OCC", navn: "OCC, vagthavende", ref: "OCC-26-10-231", siemens: "Ja", siemensRef: "SCS 4471123" }, type: "Drift", fejl: { omraade: "Detectors", situation: "Missing demand of vehicles (missing activation of signal group)" }, start: "2026-10-23 10:58", slut: "2026-10-23 13:30", anmeldelse: "Letbanen får ikke grønt fra nord. Mistanke om defekt radar.", arbejde: "Radar 2 (mast 2.1) defekt. Udskiftet og kalibreret. Udgangskort 1 i styreskabet defekt og udskiftet.", tekniker: "Mads Krogh", linjer: [L("x.5.1.2", 1.5), L("x.5.3.40", 1, { filer: { fotoDN: ["foto_radar_defekt.jpg", "foto_radar_ny.jpg"], defekt: ["radar_fejllog.txt"], kal: ["kalibrering.pdf"] } }), L("x.7.1.3", 1)], filer: ["foto_styreskab.jpg"], status: "afventer", log: sent("2026-10-23", "15:40") },
   { id: "c2", anmFiler: ["mail_herlev_fejlmelding.eml"], sagsnr: "ITS-26-1193", anlaeg: "H4", dato: "2026-10-22", tid: "08:30", anmelder: { type: "Vejmyndighed", navn: "Herlev Kommune, Vej & Park", ref: "HK-2026-3318" }, type: "Drift", fejl: { omraade: "Junction (RTSS)", situation: "RTSS powered off" }, start: "2026-10-22 09:20", slut: "2026-10-22 10:45", anmeldelse: "Mørkt anlæg, Herlev Hovedgade.", arbejde: "Fejlsøgt styreapparat. Fugt i kabelskab, sikring genindkoblet.", tekniker: "Mads Krogh", linjer: [L("x.5.1.2", 2)], filer: ["foto_kabelskab.jpg"], status: "afventer", log: sent("2026-10-24", "09:02") },
@@ -459,7 +457,9 @@ const isApproved = c => c.status === "godkendt" || c.status === "delvis";
 const approved = c => isApproved(c) ? c.linjer.reduce((s, l) => s + lineApproved(l), 0) : 0;
 const isNormalHours = st => { const [d, t] = st.split(" "); return arbejdsdag(d) && t >= RULES.normalStart && t <= RULES.normalSlut; };
 // A case needs sheet work when its approved amount or payer differs from what was transferred
-const sheetPending = c => isApproved(c) ? !c.overfoert || c.overfoert.beloeb !== approved(c) || c.overfoert.betaler !== c.betaler : !!c.overfoert && c.overfoert.beloeb !== 0;
+const sheetPending = c => isApproved(c) ? !c.overfoert || c.overfoert.beloeb !== approved(c) : !!c.overfoert && c.overfoert.beloeb !== 0;
+// Who pays: the junction's road authority, also for damage (it recovers the cost from the party at fault); ITS on warranty
+const betalesAf = c => c.type === "Garanti" ? "ITS Teknik (garanti)" : myndighed(c.anlaeg);
 const addDays = (d, n) => new Date(Date.UTC(...d.split("-").map((x, i) => i === 1 ? x - 1 : +x)) + n * 864e5).toISOString().slice(0, 10);
 const addMonths = (d, n) => { const [y, m, dd] = d.split("-").map(Number); return new Date(Date.UTC(y, m - 1 + n, dd)).toISOString().slice(0, 10); };
 const monthsBetween = (a, b) => (dayNo(b) - dayNo(a)) / 30.44;
@@ -538,7 +538,8 @@ const fileRef = f => typeof f === "string" ? { id: null, name: f } : { id: f.id 
 const fileList = a => (a || []).map(fileRef);
 // Normalises a stored case: seed flags, file references
 function initCase(c) {
-  if (c.eksporteret) c.overfoert = { beloeb: approved(c), betaler: c.betaler };
+  if (c.eksporteret) c.overfoert = { beloeb: approved(c) };
+  delete c.betaler;
   delete c.eksporteret; c.overfoert ??= null;
   c.anmFiler = fileList(c.anmFiler); c.filer = fileList(c.filer); c.udskiftninger ??= []; c.estimat ??= [];
   c.fejl = normFejl(c.fejl); c.klasse ??= null;
@@ -710,7 +711,7 @@ function publicCase(c) {
   const afgjort = c.log.filter(e => e.fra === BYG && /odkendt/.test(e.handling)).pop()?.tid || "";
   return { pub: true, id: c.id, sagsnr: c.sagsnr, anlaeg: c.anlaeg, dato: c.dato, tid: c.tid, type: c.type, tekniker: c.tekniker,
     anmelder: { type: c.anmelder.type, navn: c.anmelder.navn, ref: c.anmelder.ref }, anmeldelse: c.anmeldelse, arbejde: c.arbejde,
-    anmFiler: (c.anmFiler || []).slice(), filer: c.filer.slice(), linjer, status: "godkendt", betaler: c.betaler, afgjort, log: [] };
+    anmFiler: (c.anmFiler || []).slice(), filer: c.filer.slice(), linjer, status: "godkendt", afgjort, log: [] };
 }
 // ---------- WORKFLOW ----------
 // Each operation validates and changes a case the same way in the browser and on the server.
@@ -794,7 +795,7 @@ function createCase(all, d, id, mode, rep) {
   d = { ...withReport(d, rep), sagsnr: nextSagsnr(all) };
   const err = mode === "save" ? saveProblem(d, all, null) : draftProblem({ ...d, svar: "" }, all, null);
   if (err) return { error: err };
-  const c = { ...caseFields(d), id, seq: nextSeq(all), status: mode === "save" ? "igang" : "afventer", betaler: "", overfoert: null,
+  const c = { ...caseFields(d), id, seq: nextSeq(all), status: mode === "save" ? "igang" : "afventer", overfoert: null,
     log: [{ fra: LEV, tid: nowStamp(), handling: mode === "save" ? "Oprettet" : "Indsendt", tekst: "", filer: [] }] };
   if (rep) { rep.sag = c.id; rep.sagsnr = c.sagsnr; }
   return { case: c };
@@ -852,7 +853,7 @@ function openReport(r, navn) { if (!r.aabnet) r.aabnet = { tid: nowStamp(), af: 
 // Road authorities see only what they reported themselves, not how ITS handles it
 const publicReport = r => ({ pub: true, id: r.id, nr: r.nr, tid: r.tid, anlaeg: r.anlaeg, lokalitet: r.lokalitet, fejl: r.fejl, observeret: r.observeret,
   beskrivelse: r.beskrivelse, kontakt: r.kontakt, anmelder: r.anmelder, filer: r.filer });
-// p: { action: approve | retur | reject | undo, lines: [{ acc, qty, why }], betaler, msg, files }
+// p: { action: approve | retur | reject | undo, lines: [{ acc, qty, why }], msg, files }
 function decideCase(c, p) {
   const msg = String(p.msg || "").trim(), files = fileList(p.files);
   const log = (handling, tekst) => c.log.push({ fra: BYG, tid: nowStamp(), handling, tekst, filer: files });
@@ -870,13 +871,12 @@ function decideCase(c, p) {
   }
   if (p.action === "reject") {
     if (!msg) return { error: "Skriv hvorfor sagen afvises. Leverandøren ser begrundelsen." };
-    c.linjer.forEach(l => { l.afvist = true; l.gAntal = null; l.komm = ""; }); c.betaler = "";
+    c.linjer.forEach(l => { l.afvist = true; l.gAntal = null; l.komm = ""; });
     c.status = "afvist"; log("Afvist", msg); return { case: c };
   }
   if (p.action !== "approve") return { error: "Ukendt handling." };
   const lines = p.lines || [];
   if (lines.length !== c.linjer.length) return { error: "Posterne passer ikke med sagen. Genindlæs siden." };
-  if (!BETALERE.includes(p.betaler)) return { error: "Vælg hvem der skal betale." };
   const st = c.linjer.map((l, i) => {
     const qty = Number(lines[i].qty), acc = !!lines[i].acc;
     if (!(qty >= 0 && qty <= l.antal)) return { bad: true };
@@ -888,13 +888,12 @@ function decideCase(c, p) {
   if (missingWhy.length) return { error: `Skriv en kommentar på post ${missingWhy.join(" og ")}, så leverandøren ved, hvorfor posten er afvist eller justeret.` };
   const all = st.every(x => !x.rej && !x.adj);
   c.linjer.forEach((l, i) => { l.afvist = st[i].rej; l.gAntal = st[i].adj ? st[i].qty : null; l.komm = st[i].why; });
-  c.betaler = p.betaler;
   c.status = all ? "godkendt" : "delvis";
   log(all ? "Godkendt" : "Delvist godkendt", msg || (all ? "" : `Godkendt ${kr(approved(c))} af ${kr(total(c))}. Se kommentarerne på de afviste og justerede poster.`));
   return { case: c };
 }
 // Spreadsheet transfer: remember what was copied, or clear a correction
-function markSheet(c) { c.overfoert = isApproved(c) ? { beloeb: approved(c), betaler: c.betaler } : null; return { case: c }; }
+function markSheet(c) { c.overfoert = isApproved(c) ? { beloeb: approved(c) } : null; return { case: c }; }
 
 // ---------- PLANNING AND SETTLEMENT ----------
 // Scheduled maintenance: the contract covers two a year per junction; the next is due 6 months after the latest
@@ -1218,7 +1217,7 @@ function saveTilsyn(all, d, c, who) {
 }
 
 const api = {
-  ANLAEG, ANL, KOMMUNER, myndighed, POSTER, POST, RULES, TYPER, tyClass, NO_ANM_DOC, ANMELDERE, SIEMENS, BETALERE, DEFAULT_BETALER, STATUS, DONE, LEV, BYG, SEED,
+  ANLAEG, ANL, KOMMUNER, myndighed, POSTER, POST, RULES, TYPER, tyClass, NO_ANM_DOC, ANMELDERE, SIEMENS, betalesAf, STATUS, DONE, LEV, BYG, SEED,
   today, nowStamp, dk, kr, dayNo, weekday, WEEKDAYS, lineSum, total, lineApproved, isApproved, approved, isNormalHours, sheetPending, fileRef, fileList, initCase,
   FEJLKATALOG, FEJL, normFejl, initReport, OMRAADER, OMRAADER_TILSYN, fejlOpslag, klasseNavn, frist, responsTid, fmtMin, isStamp, isTime, dkStamp, arbejdsdag, vinduet,
   KATEGORIER, EFTERSYN_POSTER, TEGNINGER, kildeFor, KOMPONENTTYPER, KTYPE, POST_KTYPE, AARSAGER, GARANTI_AARSAGER, grundbestand, idriftsat, register, aktive, underGaranti, addMonths, monthsBetween, fmtAge,
