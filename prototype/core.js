@@ -1132,7 +1132,7 @@ function seedFakturaer(cases) {
     f.dannet = `${addMonths(M + "-01", 1)} 06:00`; f.historik[0].tid = f.dannet;
     grp.get(k).forEach(c => f.linjer.push(fakLinje(c)));
     fakt.push(f);
-    if (M === sidst && i === keys.length - 1) return; // the last one stays a draft
+    if (M === sidst && i === keys.length - 2) return; // one invoice of the latest month stays a draft
     const dato = addDays(addMonths(M + "-01", 1), 4), t = fakturaTotal(f), who = "Økonomi (eksempel)";
     f.status = "sendt"; f.sendt = { dato, fakturanr: `EKS-${++n}`, af: who, tid: `${dato} 10:00` }; f.forfald = addDays(dato, FAKTURA.betalingsfrist);
     f.historik.push({ tid: `${dato} 10:00`, af: who, tekst: `Markeret som sendt. Nummer i økonomisystemet: EKS-${n} (eksempel).` });

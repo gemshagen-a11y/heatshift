@@ -184,7 +184,7 @@ function recHeader(c, labels) {
       <div><dt>${c.anm ? "Fejlmeldt i AAMS" : "Fejl registreret"}</dt><dd>${dk(c.dato)} kl. ${esc(c.tid)}</dd></div>
       ${c.pub ? "" : `<div><dt>Responstid</dt><dd>${responsKort(c)}</dd></div>`}
       <div><dt>Anmeldt af</dt><dd>${esc(c.anmelder.type)}</dd></div>
-      ${c.pub ? `<div><dt>Betales af</dt><dd>${esc(c.betaler)}</dd></div>` : `<div><dt>Faktureret</dt><dd class="big num">${kr(total(c))}</dd></div>`}
+      ${c.pub ? `<div><dt>Betales af</dt><dd>${esc(betalesAf(c))}</dd></div>` : `<div><dt>Faktureret</dt><dd class="big num">${kr(total(c))}</dd></div>`}
       <div><dt>${c.pub ? "Godkendt til betaling" : "Godkendt"}</dt><dd class="big num" ${isApproved(c) ? 'style="color:var(--success)"' : ""}>${isApproved(c) ? kr(approved(c)) : "–"}</dd></div>
     </dl>${c.pub ? "" : pathHtml(c)}`;
 }
@@ -1967,7 +1967,7 @@ function renderFaktura(body, f, back) {
         <tr class="sum"><td colspan="6"><b>Mangler at betale</b></td><td class="r num"><b>${kr(t.rest)}</b></td>${kanInd || f.indsigelser.length ? "<td class=\"noprint\"></td>" : ""}</tr>` : ""}
     </tfoot></table></div>
     ${state.fins ? `<form class="card-b decide noprint" id="fi-form"><div class="field"><label for="fi-txt">Indsigelse mod ${esc(f.linjer.find(l => l.sag === state.fins)?.sagsnr || "")}</label>
-      <textarea id="fi-txt" rows="3" placeholder="Fx: Krydset er ikke vores, eller skaden er forvoldt af en tredjepart.">${esc(form.tekst || "")}</textarea>
+      <textarea id="fi-txt" rows="3" placeholder="Fx: Krydset er ikke vores, eller arbejdet er ikke udført.">${esc(form.tekst || "")}</textarea>
       <span class="hint">Indsigelsen gælder kun denne sag. Resten af fakturaen skal betales som normalt. Økonomi eller Bygherren svarer her på siden.</span></div>
       <div class="err" id="fi-err" ${form.err ? "" : "hidden"}>${esc(form.err || "")}</div>
       <div class="row"><button class="btn primary" type="submit">Send indsigelsen</button><button class="btn link" type="button" id="fi-cancel">Fortryd</button></div></form>` : ""}`;
@@ -2238,7 +2238,7 @@ function renderMynOkonomi(body) {
   const krBars = rows => `<ul class="bars">${rows.map(([label, v]) => `<li><span class="bl">${label}</span><span class="bt"><i style="width:${Math.max(2, v / max * 100)}%"></i></span><span class="bn num">${kr(v)}</span></li>`).join("")}</ul>`;
   const forrige = addMonths(TODAY.slice(0, 8) + "01", -1), y = +TODAY.slice(0, 4);
   body.innerHTML = `<section class="card page-h">${ico("sheet", true)}<div style="flex:1;min-width:260px"><div class="obj">Økonomi</div><h1>Fakturaer til ${esc(state.myn)}</h1>
-      <div class="hint">Signalservice, som Hovedstadens Letbane har godkendt på jeres kryds, faktureres månedsvis bagud. Betaling netto ${FAKTURA.betalingsfrist} dage. Garantisager betaler I ikke. Er I uenige i en sag, kan I gøre indsigelse mod netop den sag på fakturaen.</div></div>
+      <div class="hint">Signalservice, som Hovedstadens Letbane har godkendt på jeres kryds, faktureres månedsvis bagud. Betaling netto ${FAKTURA.betalingsfrist} dage. Garantisager betaler I ikke. Skadesager betaler I også, og I kan selv opkræve skadevolderen eller forsikringen bagefter. Er I uenige i en sag, kan I gøre indsigelse mod netop den sag på fakturaen.</div></div>
       <div class="act"><button class="btn" id="mo-xlsx" ${egne.length ? "" : "disabled"}>Hent alt som Excel</button></div></section>
     ${finTiles(n)}
     <div class="cols2" style="margin-bottom:12px">
@@ -2249,12 +2249,26 @@ function renderMynOkonomi(body) {
         <div class="hint" style="margin-bottom:8px">${dk(st.fra)} – ${dk(st.til)} · ${iPer.length} ${iPer.length === 1 ? "faktura" : "fakturaer"} · <b>${kr(total)}</b></div>
         ${typer.length || kryds.length ? `<h3 class="sub-h">Pr. sagstype</h3>${krBars(typer)}<h3 class="sub-h">Pr. kryds</h3>${krBars(kryds.map(([k, v]) => [`<b>${esc(k)}</b> ${esc(ANL[k]?.navn || "")}`, v]))}` : `<div class="empty">${linjer.length ? "Alt faktureret i perioden er krediteret igen." : "Ingen fakturaer i perioden."}</div>`}
       </div></section></div>
+    ${skadeHtml(egne)}
     <section class="card"><div class="card-h">${ico("sheet")}<h2>Fakturaer og kreditnotaer</h2><span class="meta">${egne.length}</span></div>${fakTable(egne.slice().sort(fakSort), { egen: true, tom: "I har ingen fakturaer endnu." })}</section>`;
   const per = (fra, til) => { if (!fra || !til || fra > til) return toast("Skriv en gyldig periode (dd.mm.åååå)."); st.fra = fra; st.til = til; render(); };
   document.getElementById("mo-vis").addEventListener("click", () => per(parseDk(document.getElementById("mo-fra").value), parseDk(document.getElementById("mo-til").value)));
   body.querySelectorAll("[data-mop]").forEach(b => b.addEventListener("click", () => per(...b.dataset.mop.split("|"))));
+  body.querySelectorAll("[data-msag]").forEach(b => b.addEventListener("click", () => { state.mtab = "sager"; state.msel = b.dataset.msag; render(); window.scrollTo(0, 0); }));
   document.getElementById("mo-xlsx").addEventListener("click", e => fakExcelKnap(e.target, egne.slice().sort(fakSort), `Fakturaer til ${state.myn}`, `Fakturaer_${state.myn}_${TODAY}`));
   bindFak(body, () => render()); bindTips(body);
+}
+// Damage cases are paid by the road authority, which recovers the cost from the party at fault or its insurer
+const betalesAf = c => c.type === "Garanti" ? "ITS Teknik (garanti)" : myndighed(c.anlaeg);
+const skadeNote = c => `<b>Skadesag.</b> I betaler reparationen via fakturaen og kan selv opkræve skadevolderen eller forsikringen.${c.anmelder?.ref ? ` Anmelder: ${esc(c.anmelder.navn || c.anmelder.type)}, ref. ${esc(c.anmelder.ref)}.` : ""} Fotos og øvrig dokumentation ligger på sagen.`;
+function skadeHtml(egne) {
+  const l = egne.filter(f => f.type === "faktura" && f.sendt).flatMap(f => f.linjer.filter(x => x.type === "Skade" && linjeSum(egne, x.sag) > 0).map(x => ({ f, x, c: cases.find(c => c.id === x.sag) })));
+  if (!l.length) return "";
+  return `<section class="card" style="margin-bottom:12px"><div class="card-h">${ico("case")}<h2>Skadesager I kan opkræve videre</h2><span class="meta">${l.length} · ${kr(l.reduce((t, y) => t + y.x.beloeb, 0))} ekskl. moms</span></div>
+    <div class="card-b hint" style="padding-bottom:0">I har betalt for reparationen. Brug sagen og anmelderens reference, når I opkræver skadevolderen eller forsikringen.</div>
+    <div class="tbl-wrap"><table><thead><tr><th>Sag</th><th>Kryds</th><th>Skadedato</th><th>Anmelder og reference</th><th>Faktura</th><th class="r">Beløb ekskl. moms</th></tr></thead><tbody>
+    ${l.map(({ f, x, c }) => `<tr><td>${c ? `<button class="btn link" style="padding:0" data-msag="${esc(c.id)}">${esc(x.sagsnr)}</button>` : esc(x.sagsnr)}</td><td><b>${esc(x.anlaeg)}</b> ${esc(ANL[x.anlaeg]?.navn || "")}</td><td class="num">${dk(x.dato)}</td>
+      <td>${c ? `${esc(c.anmelder?.navn || c.anmelder?.type || "")}${c.anmelder?.ref ? `<br><small>${esc(c.anmelder.ref)}</small>` : ""}` : "–"}</td><td><button class="btn link" style="padding:0" data-fak="${esc(f.id)}">${esc(f.nr)}</button></td><td class="r num">${kr(x.beloeb)}</td></tr>`).join("")}</tbody></table></div></section>`;
 }
 // On the Employer's case page: where the case is invoiced, and what undoing the decision does
 function fakInfo(c) {
@@ -2402,13 +2416,15 @@ function renderMyn() {
         <aside class="rec-side"><section class="card"><div class="card-h">${ico("decision")}<h2>Betaling</h2></div><div class="card-b">
           <dl class="fields" style="grid-template-columns:minmax(0,1fr)">
             <div><dt>Godkendt til betaling ekskl. moms</dt><dd class="num" style="font-size:18px;font-weight:700;color:var(--success)">${kr(total(sel))}</dd></div>
-            <div><dt>Betales af</dt><dd>${esc(sel.betaler)}</dd></div>
+            <div><dt>Betales af</dt><dd>${esc(betalesAf(sel))}</dd></div>
             <div><dt>Afsluttet</dt><dd>${sel.afgjort ? dk(sel.afgjort.slice(0, 10)) : "–"}</dd></div>
-          </dl></div></section></aside>
+            ${(f => f ? `<div><dt>Faktureret på</dt><dd><button class="btn link" style="padding:0" data-mfak="${esc(f.id)}">${esc(f.nr)}</button> · ${FAKTURA_STATUS[fakturaStatus(f, TODAY)]}</dd></div>` : "")(mineFakturaer().find(f => f.type === "faktura" && f.linjer.some(l => l.sag === sel.id)))}
+          </dl>${sel.type === "Skade" ? `<div class="note" style="margin:10px 0 0">${skadeNote(sel)}</div>` : ""}</div></section></aside>
       </div>` : `<div class="card empty">${esc(state.myn)} har ingen afsluttede sager endnu.</div>`}</div></div>`;
   document.getElementById("myn")?.addEventListener("change", e => { state.myn = e.target.value; state.fsel = null; state.msel = null; state.rsel = null; state.rdraft = null; state.mf = newFilter(["godkendt"]); render(); });
   pane.bind(app, () => render(), "mdetail");
   bindRtabs(app);
+  app.querySelectorAll("[data-mfak]").forEach(b => b.addEventListener("click", () => { state.mtab = "okonomi"; state.fsel = b.dataset.mfak; render(); window.scrollTo(0, 0); }));
 }
 
 // ---------- SERVER: LOGIN AND AUDIT LOG ----------
