@@ -119,7 +119,8 @@ function visibleCases(u, all = L.allCases()) {
 }
 // Road authorities see only the reports they made themselves, and not how ITS handles them
 function visibleReports(u, all = L.allReports()) {
-  if (u.role === "myn") return all.filter(r => r.anmelder.type === "Vejmyndighed" && r.anmelder.org === u.myndighed).map(core.initReport).map(core.publicReport);
+  if (u.role === "myn") { const own = all.filter(r => core.egenReport(r, u.myndighed)).map(core.initReport), cs = own.some(r => r.sag) ? L.allCases() : [];
+    return own.map(r => core.publicReport(r, r.sag ? cs.find(c => c.id === r.sag) : null)); }
   if (u.role === "okonomi") return [];
   return all.map(core.initReport);
 }
@@ -436,7 +437,7 @@ const routes = [
   }],
   ["POST", /^\/api\/fakturaer\/([^/]+)\/send$/, fakturaAction(["okonomi"], (u, p, f, fakt) => {
     const org = f.kreditFor ? fakt.find(x => x.nr === f.kreditFor) : null;
-    return err(core.sendFaktura(f, { fakturanr: p.fakturanr, dato: p.dato }, fakWho(u), L.allStamdata()[f.myndighed] || null, org))
+    return err(core.sendFaktura(f, { fakturanr: p.fakturanr, dato: p.dato }, fakWho(u), L.allStamdata()[f.myndighed] || null, org, fakt))
       || { save: org ? [f, org] : [f], audit: f.type === "kredit" ? "Kreditnota sendt" : "Faktura sendt", detail: `nr. ${f.sendt.fakturanr}, ${core.kr(core.fakturaTotal(f).inkl)}` };
   })],
   ["POST", /^\/api\/fakturaer\/([^/]+)\/betaling$/, fakturaAction(["okonomi"], (u, p, f) =>
