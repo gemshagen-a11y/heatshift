@@ -95,13 +95,17 @@ function audit(user, action, c, detail, ip) {
 }
 
 // ---------- cases ----------
-const allCases = () => db.prepare("SELECT data FROM cases ORDER BY seq").all().map(r => core.initCase(JSON.parse(r.data)));
+const toCase = r => { const c = core.initCase(JSON.parse(r.data)); c.rev = c.rev || 0; return c; };
+const allCases = () => db.prepare("SELECT data FROM cases ORDER BY seq").all().map(toCase);
+// Only the cases (or reports) whose stored data contains the text, e.g. a file id, so a permission check need not read them all
+const casesWith = text => db.prepare("SELECT data FROM cases WHERE instr(data, ?) > 0 ORDER BY seq").all(String(text)).map(toCase);
 // rev counts every stored change, so a decision made on an outdated page can be refused
 const saveCase = c => { c.rev = (c.rev || 0) + 1; return saveRow(c); };
 const saveRow = c => db.prepare("INSERT INTO cases (id, seq, data, updated) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data, updated = excluded.updated")
   .run(c.id, c.seq, JSON.stringify(c), new Date().toISOString());
 // Fault reports made in AAMS by road authorities and the Employer
 const allReports = () => db.prepare("SELECT data FROM reports ORDER BY created").all().map(r => JSON.parse(r.data));
+const reportsWith = text => db.prepare("SELECT data FROM reports WHERE instr(data, ?) > 0 ORDER BY created").all(String(text)).map(r => JSON.parse(r.data));
 const saveReport = r => db.prepare("INSERT INTO reports (id, created, data, updated) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data, updated = excluded.updated")
   .run(r.id, r.tid, JSON.stringify(r), new Date().toISOString());
 // Inspections (tilsyn) made by the Employer
@@ -127,7 +131,8 @@ const FILE_TYPES = { pdf: "application/pdf", jpg: "image/jpeg", jpeg: "image/jpe
   txt: "text/plain", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", csv: "text/csv" };
 const MAX_FILE = 10 * 1024 * 1024;
 function cleanName(name) {
-  const base = path.basename(String(name || "fil")).replace(/[\u0000-\u001f\u007f"\\/<>:|?*]/g, "_").trim().slice(0, 120);
+  // bidi controls (U+200E-200F, U+202A-202E, U+2066-2069) are removed, so "fil\u202Efdp.exe" cannot pose as another type
+  const base = path.basename(String(name || "fil")).replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "").replace(/[\u0000-\u001f\u007f"\\/<>:|?*]/g, "_").trim().slice(0, 120);
   return base || "fil";
 }
 function storeFile(user, name, data) {
@@ -144,8 +149,10 @@ function storeFile(user, name, data) {
   return { id, name: clean };
 }
 const getFile = id => db.prepare("SELECT * FROM files WHERE id = ?").get(id);
+// Uploads by a user that are not attached to anything yet: count and bytes
+const pendingFiles = userId => db.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(size), 0) AS bytes FROM files WHERE uploaded_by = ? AND case_id IS NULL").get(userId);
 const filePath = id => path.join(FILE_DIR, id.replace(/[^0-9a-f-]/gi, ""));
 
 module.exports = { core, db, DATA_DIR, hashPassword, verifyPassword, DUMMY_HASH, passwordProblem, sha256, createUser, getUser, publicUser, audit,
-  allCases, saveCase, allReports, saveReport, allTilsyn, saveTilsynRow, deleteTilsyn,
-  allFakturaer, saveFaktura, deleteFaktura, allStamdata, saveStamdata, tx, storeFile, getFile, filePath, FILE_TYPES, USER_COLS };
+  allCases, casesWith, saveCase, allReports, reportsWith, saveReport, allTilsyn, saveTilsynRow, deleteTilsyn,
+  allFakturaer, saveFaktura, deleteFaktura, allStamdata, saveStamdata, tx, storeFile, getFile, pendingFiles, filePath, FILE_TYPES, USER_COLS };

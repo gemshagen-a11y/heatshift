@@ -47,19 +47,20 @@ Adgangskoden spørges der om uden at den vises. Den skal være mindst 12 tegn.
 | `HOST` | `127.0.0.1` | Lytter kun på maskinen selv. Sæt `0.0.0.0` bag en reverse proxy |
 | `DATA_DIR` | `server/data` | Database og filer |
 | `SMS_MODE` | `console` | `console` skriver koden i loggen. Andet kræver en SMS-udbyder i `sms.js` |
-| `TRUST_PROXY` | – | `1` når serveren står bag en proxy med HTTPS (bruger `X-Forwarded-*`) |
+| `TRUST_PROXY` | – | `1` når serveren står bag en proxy med HTTPS (bruger `X-Forwarded-*`). Klientens IP-adresse er den sidste adresse i `X-Forwarded-For`, altså den, proxyen selv har tilføjet. Står der flere proxyer i kæde, skal den yderste sætte headeren |
 | `COOKIE_SECURE` | – | `1` tvinger `Secure` på login-cookien |
 
 ## Sådan er sikkerheden bygget
 
-- **Adgangskoder** gemmes kun som scrypt-hash med salt. Efter 5 forkerte forsøg låses kontoen i 15 minutter, og pr. IP-adresse er der en grænse på 20 forsøg pr. 15 minutter.
-- **SMS-kode** med 6 cifre, gyldig i 5 minutter, højst 5 forsøg. Login-cookien skiftes ud, når koden er godkendt. Cookien er `HttpOnly` og `SameSite=Strict` og udløber efter 8 timer.
+- **Adgangskoder** gemmes kun som scrypt-hash med salt. Efter 5 forkerte forsøg i træk låses kontoen i 15 minutter. Forkerte adgangskoder og forkerte SMS-koder tæller sammen, og tælleren nulstilles først, når både adgangskode og SMS-kode er rigtige. Forkert adgangskode, ukendt bruger og låst konto får samme svar, så man ikke kan se, om en bruger findes.
+- **Bremse på login**: højst 10 mislykkede forsøg pr. IP-adresse og brugernavn og 100 pr. IP-adresse pr. 15 minutter. Kun mislykkede forsøg tæller, så kolleger bag samme IP-adresse ikke spærrer for hinanden.
+- **SMS-kode** med 6 cifre, gyldig i 5 minutter, højst 5 forsøg pr. kode. Forkerte koder tæller også på kontoen (se ovenfor), så et nyt login ikke giver nye gæt. Login-cookien skiftes ud, når koden er godkendt. Cookien er `HttpOnly` og `SameSite=Strict` og udløber efter 8 timer.
 - **Adgangskontrol på serveren.** Serveren afgør, hvad hver rolle får at se. Vejmyndigheder får kun en renset kopi af godkendte sager på egne anlæg, uden historik, beskeder, afviste poster eller fakturerede beløb. Filer udleveres kun, hvis brugeren må se sagen.
 - **Reglerne køres igen på serveren.** Påkrævede felter, kontrolregler og godkendelsesregler kommer fra den samme `core.js` som i browseren, og serveren kører dem igen. Priser tages altid fra tilbudslisten, aldrig fra det, browseren sender.
-- **Filer**: kun tilladte typer (pdf, jpg, png, heic, eml, msg, txt, docx, xlsx, csv), højst 10 MB, gemt uden for webmappen med tilfældigt navn og SHA-256. Filer, der ikke kobles til en sag inden for et døgn, slettes.
-- **Revisionslog**: login, uploads, indsendelser, afgørelser, regneark og alle økonomihandlinger (kladde dannet, sendt, betaling, rykker, indsigelse, svar, kreditnota, stamdata) logges med bruger, tid og IP. Tabellen har databaseregler, der forhindrer ændring og sletning.
-- **Samtidige ændringer**: hver sag og hver faktura har et versionsnummer. En afgørelse eller rettelse, der sendes fra en forældet side, afvises (409), og siden henter den nye version. Siden tjekker også selv for ændringer fra andre og tilbyder at opdatere.
-- **Robusthed**: forkert udformede forespørgsler afvises med en fejlbesked i stedet for at give serverfejl.
+- **Filer**: kun tilladte typer (pdf, jpg, png, heic, eml, msg, txt, docx, xlsx, csv), højst 10 MB, gemt uden for webmappen med tilfældigt navn og SHA-256. Styretegn og tegn, der vender skriveretningen (fx U+202E), fjernes fra filnavne. Filer, der ikke kobles til en sag inden for et døgn, slettes. Pr. bruger højst 3 uploads ad gangen og højst 30 filer eller 100 MB, der endnu ikke er knyttet til en sag, fejlmelding eller et tilsyn (ellers svar 429).
+- **Revisionslog**: login, uploads, indsendelser, afgørelser, regneark og alle økonomihandlinger (kladde dannet, sendt, betaling, rykker, indsigelse, svar, kreditnota, stamdata) logges med bruger, tid og IP. Tabellen har databaseregler, der forhindrer ændring og sletning. Økonomi ser kun økonomihandlingerne og sine egne login i loggen, ikke hvad der sker på sagerne.
+- **Samtidige ændringer**: hver sag og hver faktura har et versionsnummer. Rettelser, genindsendelser, afgørelser og alle fakturahandlinger skal sende versionsnummeret med. Mangler det, afvises ændringen (422, "Siden er forældet"). En afgørelse eller rettelse, der sendes fra en forældet side, afvises (409), og siden henter den nye version. Siden tjekker også selv for ændringer fra andre og tilbyder at opdatere.
+- **Robusthed**: forkert udformede forespørgsler (ugyldig JSON, adresse eller `Origin`) afvises med en fejlbesked i stedet for at give serverfejl. For store forespørgsler får svaret 413, før forbindelsen lukkes.
 - **Beskyttelse i browseren**: Content-Security-Policy, `X-Frame-Options`, `nosniff` og krav om en særlig header på alle ændringer (mod CSRF).
 
 ## Før den kan bruges i drift
@@ -98,12 +99,12 @@ Adgangskoden spørges der om uden at den vises. Den skal være mindst 12 tegn.
 | POST | `/api/reports` | kontrol, myn (kun egne anlæg) |
 | POST | `/api/reports/:id/open` | lev |
 | POST | `/api/cases` (`mode`: `save` eller `submit`) · `/api/cases/:id/update` · `/api/cases/:id/resubmit` | lev |
-| POST | `/api/cases/:id/decision` · `/api/sheet` | kontrol |
-| GET | `/api/audit` | kontrol, okonomi |
+| POST | `/api/cases/:id/decision` · `/api/sheet` (højst 500 sager pr. kald) | kontrol |
+| GET | `/api/audit` | kontrol, okonomi (kun økonomihandlinger og egne login) |
 | POST | `/api/tilsyn` (opret eller ret, idempotent med klientens `newId`) · `/api/tilsyn/:id/delete` | kontrol |
 | GET | `/api/okonomi` (fakturaer, stamdata, godkendte sager der ikke er faktureret endnu; danner sidste måneds kladder, hvis de mangler) | okonomi, kontrol, myn (kun egne sendte) |
 | POST | `/api/fakturaer/:id/send` · `/betaling` · `/rykker` · `/api/stamdata` | okonomi |
 | POST | `/api/fakturaer/:id/indsigelse` | myn (egne sendte fakturaer) |
 | POST | `/api/fakturaer/:id/svar` (`udfald`: `fastholdt` eller `krediteres`) | okonomi, kontrol |
 
-Tilsyn og deres fotos er kun for bygherren. ITS kan først se et tilsynsfoto, når det er sendt med en besked på en sag eller med en fejlmelding.
+Tilsyn og deres fotos er kun for bygherren. ITS kan først se et tilsynsfoto, når det er sendt med en besked på en sag eller med en fejlmelding. Det gælder også, når tilsynet er slettet.
