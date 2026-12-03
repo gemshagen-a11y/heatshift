@@ -179,6 +179,14 @@ krav(["x.5.3.27"], { filer: ["fotoDN", "dok"] });
 krav(["x.5.3.40"], { filer: ["fotoDN", "defekt", "kal"] });
 krav(["x.5.3.41", "x.5.3.42"], { mast: true, retning: true, sn: true, filer: ["fotoDN", "defekt", "kal"] });
 const dokKrav = nr => DOKKRAV[nr] || { filer: [] };
+// Quantities: a positive, finite number; whole numbers for posts counted in pieces
+const HELE_ENHEDER = ["stk", "kryds", "kursus"];
+const MAKS_ANTAL = 10000;
+const antalProblem = l => { const n = Number(l.antal), p = POST[l.post];
+  if (!Number.isFinite(n) || n <= 0) return "skriv et antal større end 0";
+  if (n > MAKS_ANTAL) return `antallet må højst være ${MAKS_ANTAL.toLocaleString("da-DK")}`;
+  if (p && HELE_ENHEDER.includes(p.enhed) && !Number.isInteger(n)) return `skriv et helt antal (${p.enhed})`;
+  return null; };
 const mastAntal = l => POST[l.post]?.enhed === "stk" ? Math.max(1, Math.round(Number(l.antal) || 0)) : 1;
 // Painting in a RAL colour: only in these municipalities, and never more than the painted parts on the case
 const MALING_KOMMUNER = ["Lyngby", "Rødovre"];
@@ -197,9 +205,11 @@ const TYPE_SLUG = { Drift: "drift", Skade: "skade", Garanti: "garanti", Eftersyn
 const tyClass = t => TYPE_SLUG[t] ? `ty ty-${TYPE_SLUG[t]}` : "";
 // Report documentation is required for every case type except these
 const NO_ANM_DOC = ["Skade", "Garanti", "Eftersyn"];
+// planned maintenance and warranty work do not come from a fault report
+const NO_REPORT_TYPES = ["Eftersyn", "Garanti"];
 const ANMELDERE = ["Vejmyndighed", "Politi", "OCC", "Bygherre", "Andet"];
 const SIEMENS = ["Ja", "Nej", "OCC ved det ikke"];
-const STATUS = { igang: "I gang hos ITS", afventer: "Til kontrol", retur: "Hos leverandør", godkendt: "Godkendt", delvis: "Delvist godkendt", afvist: "Afvist" };
+const STATUS = { igang: "I gang hos ITS", afventer: "Til kontrol", retur: "Retur til ITS", godkendt: "Godkendt", delvis: "Delvist godkendt", afvist: "Afvist" };
 const DONE = ["godkendt", "delvis", "afvist"];
 const LEV = "ITS Teknik", BYG = "Bygherre";
 
@@ -445,7 +455,7 @@ const CPH = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Copenhagen", ye
 const nowStamp = () => { const p = Object.fromEntries(CPH.formatToParts(new Date()).map(x => [x.type, x.value])); return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}`; };
 const today = () => nowStamp().slice(0, 10);
 const dkStamp = st => { if (!st) return ""; const [d, t] = st.split(" "); return `${dk(d)} kl. ${t}`; };
-const dk = d => { if (!d) return ""; const [y, m, dd] = d.split("-"); return `${+dd}.${+m}.${y}`; };
+const dk = d => { if (!d) return ""; const [y, m, dd] = d.split("-"); return `${dd}.${m}.${y}`; };
 const kr = n => n.toLocaleString("da-DK", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " kr";
 const dayNo = d => { const [y, m, dd] = d.split("-").map(Number); return Date.UTC(y, m - 1, dd) / 86400000; };
 const weekday = d => { const [y, m, dd] = d.split("-").map(Number); return new Date(Date.UTC(y, m - 1, dd)).getUTCDay(); };
@@ -459,11 +469,11 @@ const isNormalHours = st => { const [d, t] = st.split(" "); return arbejdsdag(d)
 // A case needs sheet work when its approved amount or payer differs from what was transferred
 const sheetPending = c => isApproved(c) ? !c.overfoert || c.overfoert.beloeb !== approved(c) : !!c.overfoert && c.overfoert.beloeb !== 0;
 // Who pays: the junction's road authority, also for damage (it recovers the cost from the party at fault); ITS on warranty
-const betalesAf = c => c.type === "Garanti" ? "ITS Teknik (garanti)" : myndighed(c.anlaeg);
+const betalesAf = c => c.type === "Garanti" ? "Faktureres ikke (garanti)" : myndighed(c.anlaeg);
 const addDays = (d, n) => new Date(Date.UTC(...d.split("-").map((x, i) => i === 1 ? x - 1 : +x)) + n * 864e5).toISOString().slice(0, 10);
 const addMonths = (d, n) => { const [y, m, dd] = d.split("-").map(Number); return new Date(Date.UTC(y, m - 1 + n, dd)).toISOString().slice(0, 10); };
 const monthsBetween = (a, b) => (dayNo(b) - dayNo(a)) / 30.44;
-const fmtAge = mdr => mdr < 1 ? `${Math.round(mdr * 30.44)} dage` : mdr < 24 ? `${Math.round(mdr)} måneder` : `${(mdr / 12).toFixed(1).replace(".", ",")} år`;
+const fmtAge = mdr => { if (mdr < 1) { const d = Math.round(mdr * 30.44); return `${d} ${d === 1 ? "dag" : "dage"}`; } if (mdr < 24) { const m = Math.round(mdr); return `${m} ${m === 1 ? "måned" : "måneder"}`; } return `${(mdr / 12).toFixed(1).replace(".", ",")} år`; };
 
 // ---------- COMPONENT REGISTER ----------
 // EXAMPLE installed base, generated the same way every time from the junction code. In the real system
@@ -570,6 +580,8 @@ function runChecks(c, all) {
 
   if (c.dato && c.dato > today()) add("fejl", "Datoen ligger i fremtiden", `${dk(c.dato)} er efter i dag. Ret datoen for udkaldet.`, true, null, "f-dato");
 
+  if (c.anmelder?.type === "OCC" && c.anmelder.siemens === "Nej") add("advarsel", "Ikke meldt til Siemens Customer Support", "OCC-fejl skal meldes til Siemens Customer Support, før ITS rykker ud. ITS har svaret nej.", false, null, "f-siemens");
+  else if (c.anmelder?.type === "OCC" && c.anmelder.siemens === "OCC ved det ikke") add("info", "Uvist om fejlen er meldt til Siemens", "OCC vidste ikke, om fejlen var meldt til Siemens Customer Support.");
   if (c.type === "Garanti" && total(c) > 0) add("fejl", "Garantisag med beløb", `Garantiarbejde er uden beregning, men der faktureres ${kr(total(c))}. Fjern linjerne eller vælg en anden sagstype.`, true);
 
   if (c.anlaeg && c.dato) earlier.filter(o => o.anlaeg === c.anlaeg && Math.abs(dayNo(o.dato) - dayNo(c.dato)) <= RULES.dobbeltVindueDage).forEach(o => {
@@ -616,7 +628,7 @@ function runChecks(c, all) {
       seen.add(k.id);
       if (k.fjernet) return add("fejl", "Komponenten er allerede udskiftet", `${navn} blev udskiftet ${dk(k.fjernet.dato)} i ${k.fjernet.sagsnr}.`, true, null, uf);
       if (c.type !== "Garanti" && underGaranti(k, c.dato) && GARANTI_AARSAGER.includes(u.aarsag))
-        add("fejl", "Komponent under garanti", `${navn} har garanti til ${dk(k.garantiTil)}, og årsagen er "${u.aarsag}". Udskiftningen bør være en garantisag uden beregning.`, false, c.linjer.filter(l => POST_KTYPE[l.post] === k.type).map(l => l.post));
+        add("advarsel", "Komponent under garanti", `${navn} har garanti til ${dk(k.garantiTil)}, og årsagen er "${u.aarsag}". Udskiftningen bør være en garantisag uden beregning.`, false, c.linjer.filter(l => POST_KTYPE[l.post] === k.type).map(l => l.post));
       const mdr = monthsBetween(k.installeret, c.dato);
       if (k.sag && mdr < 1) add("advarsel", "Nyinstalleret komponent udskiftet igen", `${navn} blev installeret ${dk(k.installeret)} i ${k.sagsnr}, kun ${fmtAge(mdr)} før.`);
       else if (u.aarsag === "Slid/alder" && mdr < t.levetid * 12) add("advarsel", "Slidt før krævet levetid", `${navn} er udskiftet pga. slid efter ${fmtAge(mdr)}. Krævet minimumslevetid er ${t.levetid} år (Tabel 4-A).`);
@@ -640,7 +652,7 @@ function runChecks(c, all) {
 
   if (total(c) > RULES.beloebsgraense) add("info", "Beløb over beløbsgrænsen", `${kr(total(c))} er over ${kr(RULES.beloebsgraense)}. Se ekstra på dokumentationen.`);
 
-  if (!out.some(r => r.level === "fejl" || r.level === "advarsel")) out.unshift({ level: "ok", title: "Ingen afvigelser fundet", text: "Priser, sagsnummer, eftersyn og tidspunkt er i orden." });
+  if (!out.some(r => r.level === "fejl" || r.level === "advarsel")) out.unshift({ level: "ok", title: "Ingen afvigelser fundet", text: "Priser, sagsnummer, eftersyn og tidspunkt er i orden.", block: false, poster: [], felt: null });
   return out;
 }
 const num = n => Number(n).toLocaleString("da-DK");
@@ -657,6 +669,8 @@ function missingFields(d) {
   need("f-dato", "Skriv datoen, fejlen blev registreret (dd.mm.åååå)", d.dato);
   need("f-tid", "Skriv klokkeslættet, fejlen blev registreret (tt:mm)", isTime(d.tid));
   need("f-type", "Vælg sagstype", d.type);
+  const eft = d.type === "Eftersyn";
+  if (!eft) {
   need("f-anm-type", "Vælg hvem der anmeldte fejlen", a.type);
   need("f-anm-navn", "Skriv anmelderens navn og evt. afdeling", String(a.navn || "").trim());
   if (d.type === "Skade" || a.type === "Politi") need("f-anm-ref", `Skriv anmelderens reference, fx politiets journalnummer (krævet ved ${d.type === "Skade" ? "skadesager" : "politianmeldelser"})`, String(a.ref || "").trim());
@@ -665,15 +679,17 @@ function missingFields(d) {
   need("f-anmeldelse", "Beskriv, hvad der blev anmeldt", String(d.anmeldelse || "").trim());
   // a report made in AAMS is its own documentation
   if (d.type && !NO_ANM_DOC.includes(d.type) && !d.anm) need("f-anmfiler", "Vedhæft dokumentation for anmeldelsen, fx mailen, sms'en eller et skærmbillede", (d.anmFiler || []).length);
+  }
+  if (d.anm && NO_REPORT_TYPES.includes(d.type)) need("f-type", `En sag fra en fejlmelding kan ikke være ${d.type.toLowerCase()}`, false);
   need("f-arbejde", "Beskriv det udførte arbejde", String(d.arbejde || "").trim());
   need("f-tekniker", "Skriv teknikerens navn", String(d.tekniker || "").trim());
   need("f-start", "Skriv dato og klokkeslæt for, hvornår arbejdet startede", isStamp(d.start));
   need("f-slut", "Skriv dato og klokkeslæt for, hvornår arbejdet blev afsluttet", isStamp(d.slut));
-  const used = d.linjer.filter(l => l.post);
+  const used = d.type === "Garanti" ? [] : d.linjer.filter(l => l.post);
   if (d.type !== "Garanti" && !used.length) need("ln-0-post", "Vælg mindst én post fra tilbudslisten", false);
   used.forEach(l => {
     const i = d.linjer.indexOf(l), k = dokKrav(l.post), dok = l.dok || {}, p = `Post ${l.post}`;
-    if (!(l.antal > 0)) need(`ln-${i}-antal`, `${p}: skriv et antal større end 0`, false);
+    const ap = antalProblem(l); if (ap) need(`ln-${i}-antal`, `${p}: ${ap}`, false);
     if (k.mast) for (let j = 0; j < mastAntal(l); j++) need(`ld-${i}-mast-${j}`, `${p}: vælg mast nr.${mastAntal(l) > 1 ? ` (${j + 1})` : ""}`, (dok.master || [])[j]);
     if (k.fraTil) { need(`ld-${i}-fra`, `${p}: vælg masten, kablet går fra`, dok.fra); need(`ld-${i}-til`, `${p}: vælg masten, kablet går til`, dok.til); }
     if (k.retning) need(`ld-${i}-retning`, `${p}: skriv retning og høj/lav`, String(dok.retning || "").trim());
@@ -734,14 +750,14 @@ function caseFields(d) {
   const a = d.anmelder || {};
   return {
     sagsnr: String(d.sagsnr || "").trim(), levRef: str(d.levRef, 60), anlaeg: String(d.anlaeg || ""), dato: String(d.dato || ""), tid: String(d.tid || ""), type: String(d.type || ""),
-    anmelder: { type: String(a.type || ""), navn: String(a.navn || ""), ref: String(a.ref || ""), siemens: String(a.siemens || ""), siemensRef: String(a.siemensRef || "") },
+    anmelder: d.type === "Eftersyn" ? { type: "", navn: "", ref: "", siemens: "", siemensRef: "" } : { type: str(a.type, 40), navn: str(a.navn, 150), ref: str(a.ref, 60), siemens: str(a.siemens, 40), siemensRef: str(a.siemensRef, 60) },
     fejl: (n => n && !FEJL[n.id].kunTilsyn ? n : null)(normFejl(d.fejl)),
     start: isStamp(d.start) ? d.start : "", slut: isStamp(d.slut) ? d.slut : "",
-    anmeldelse: String(d.anmeldelse || ""), arbejde: String(d.arbejde || ""), tekniker: String(d.tekniker || ""),
+    anmeldelse: d.type === "Eftersyn" ? "" : str(d.anmeldelse, 4000), arbejde: str(d.arbejde, 4000), tekniker: str(d.tekniker, 100),
     // prices always come from the contract, never from the request
-    linjer: (d.linjer || []).filter(l => POST[l.post]).map(l => ({ post: l.post, antal: Number(l.antal) || 0, pris: POST[l.post].pris, afvist: false, gAntal: null, komm: "", ...lineDok(l) })),
+    linjer: d.type === "Garanti" ? [] : (d.linjer || []).filter(l => POST[l.post]).map(l => ({ post: l.post, antal: Number.isFinite(Number(l.antal)) ? Number(l.antal) : 0, pris: POST[l.post].pris, afvist: false, gAntal: null, komm: "", ...lineDok(l) })),
     // the estimate is only used on damage cases
-    estimat: d.type !== "Skade" ? [] : (d.estimat || []).filter(l => POST[l.post]?.perSag).map(l => ({ post: l.post, antal: Number(l.antal) || 0, pris: POST[l.post].pris })),
+    estimat: d.type !== "Skade" ? [] : (d.estimat || []).filter(l => POST[l.post]?.perSag && !antalProblem(l)).map(l => ({ post: l.post, antal: Number(l.antal), pris: POST[l.post].pris })),
     anmFiler: fileList(d.anmFiler), filer: fileList(d.filer),
     udskiftninger: (d.udskiftninger || []).map(u => ({ type: KTYPE[u.type] ? u.type : "", fjern: String(u.fjern || ""), aarsag: AARSAGER.includes(u.aarsag) ? u.aarsag : "",
       serie: String(u.serie || "").trim().slice(0, 60), brugt: false, restLevetid: null })),
@@ -780,6 +796,8 @@ function saveProblem(d, all, self) {
   if (!d.anlaeg) return "Vælg anlæg, før sagen kan gemmes.";
   const basic = basicProblem(d);
   if (basic) return basic;
+  const bad = (d.linjer || []).filter(l => l.post && antalProblem(l)).map(l => `post ${l.post}: ${antalProblem(l)}`);
+  if (bad.length) return `Ret antallet: ${bad.join(", ")}.`;
   return null;
 }
 // Case numbers are given by the system: ITS-<year>-<running number>, continuing from the highest one that year
@@ -792,6 +810,7 @@ const nextSeq = all => Math.max(0, ...all.map(x => x.seq || 0)) + 1;
 // mode "save": the case stays in progress at ITS; "submit": it goes to the Employer for control
 function createCase(all, d, id, mode, rep) {
   if (rep && rep.sag) return { error: `Anmeldelsen ${rep.nr} har allerede en sag.` };
+  if (rep && NO_REPORT_TYPES.includes(d.type)) return { error: `En sag fra en fejlmelding kan ikke være ${String(d.type).toLowerCase()}.` };
   d = { ...withReport(d, rep), sagsnr: nextSagsnr(all) };
   const err = mode === "save" ? saveProblem(d, all, null) : draftProblem({ ...d, svar: "" }, all, null);
   if (err) return { error: err };
@@ -831,7 +850,7 @@ function reportProblem(d, who) {
   if (who.role === "myn" && !egenMyndighed(d.anlaeg, who.myndighed)) return "Du kan kun melde fejl på kryds under din egen myndighed.";
   if (!normFejl(d.fejl) || FEJL[normFejl(d.fejl).id].kunTilsyn) return "Vælg anlægsdel og fejltype.";
   if (!isStamp(d.observeret)) return "Angiv hvornår fejlen blev observeret.";
-  if (d.observeret.slice(0, 10) > today()) return "Tidspunktet for observationen ligger i fremtiden.";
+  if (stampMin(d.observeret) > stampMin(nowStamp())) return "Tidspunktet for observationen ligger i fremtiden.";
   if (!str(d.beskrivelse, 4000)) return "Beskriv fejlen.";
   if (!str(d.kontakt?.navn)) return "Skriv dit navn.";
   return null;
@@ -850,9 +869,15 @@ function createReport(all, d, who, id) {
 }
 // ITS opening a report the first time is recorded; it counts as received
 function openReport(r, navn) { if (!r.aabnet) r.aabnet = { tid: nowStamp(), af: String(navn || LEV) }; return { report: r }; }
-// Road authorities see only what they reported themselves, not how ITS handles it
-const publicReport = r => ({ pub: true, id: r.id, nr: r.nr, tid: r.tid, anlaeg: r.anlaeg, lokalitet: r.lokalitet, fejl: r.fejl, observeret: r.observeret,
-  beskrivelse: r.beskrivelse, kontakt: r.kontakt, anmelder: r.anmelder, filer: r.filer });
+// A road authority's own reports. Hovedstadens Letbane is one organisation: what it reports as the Employer
+// and as a road authority is shown together.
+const egenReport = (r, m) => (r.anmelder?.type === "Vejmyndighed" && r.anmelder.org === m) || (m === HL_MYN && (r.anmelder?.org === HL || r.anmelder?.org === HL_MYN));
+// Road authorities see what they reported and how far ITS has come (received, opened, case created), but nothing
+// of the case until it is approved. c: the case made from the report, if any.
+const publicReport = (r, c) => ({ pub: true, id: r.id, nr: r.nr, tid: r.tid, anlaeg: r.anlaeg, lokalitet: r.lokalitet, fejl: r.fejl, observeret: r.observeret,
+  beskrivelse: r.beskrivelse, kontakt: r.kontakt, anmelder: r.anmelder, filer: r.filer,
+  fremdrift: r.sag ? "sag" : r.aabnet ? "aabnet" : "modtaget", aabnetTid: r.aabnet?.tid || "",
+  ...(c && isApproved(c) ? { sag: c.id, sagsnr: c.sagsnr } : {}) });
 // p: { action: approve | retur | reject | undo, lines: [{ acc, qty, why }], msg, files }
 function decideCase(c, p) {
   const msg = String(p.msg || "").trim(), files = fileList(p.files);
@@ -877,10 +902,13 @@ function decideCase(c, p) {
   if (p.action !== "approve") return { error: "Ukendt handling." };
   const lines = p.lines || [];
   if (lines.length !== c.linjer.length) return { error: "Posterne passer ikke med sagen. Genindlæs siden." };
+  if (!c.linjer.length) {
+    c.status = "godkendt"; log("Godkendt", msg); return { case: c };
+  }
   const st = c.linjer.map((l, i) => {
-    const qty = Number(lines[i].qty), acc = !!lines[i].acc;
+    const qty = Number(lines[i]?.qty), acc = !!lines[i]?.acc;
     if (!(qty >= 0 && qty <= l.antal)) return { bad: true };
-    return { rej: !acc || qty === 0, adj: acc && qty !== 0 && qty !== l.antal, qty, why: String(lines[i].why || "").trim() };
+    return { rej: !acc || qty === 0, adj: acc && qty !== 0 && qty !== l.antal, qty, why: str(lines[i]?.why, 2000) };
   });
   if (st.some(x => x.bad)) return { error: "Et godkendt antal er større end det fakturerede." };
   if (st.every(x => x.rej)) return { error: "Alle poster er afvist. Brug \"Afvis hele sagen\" i stedet." };
@@ -927,22 +955,27 @@ const krediteretEfterIndsigelse = (fakt, c) => fakt.some(f => (f.indsigelser || 
 const fakturerbar = (c, fakt) => isApproved(c) && c.type !== "Garanti" && approved(c) > 0 && !krediteretEfterIndsigelse(fakt, c);
 // net amount on invoices for a case (credit notes count negative, drafts count too)
 const linjeSum = (fakt, sag) => r2(fakt.reduce((t, f) => t + f.linjer.filter(l => l.sag === sag).reduce((s, l) => s + (f.type === "kredit" ? -l.beloeb : l.beloeb), 0), 0));
-// betalt: real payments; krediteret: credit notes set off against this invoice
+// betalt: real payments; krediteret: credit notes set off against this invoice.
+// On a credit note, rest is what HL still has to pay back to the authority (the part that could not be set off).
 function fakturaTotal(f) {
   const ekskl = r2(f.linjer.reduce((t, l) => t + l.beloeb, 0)), moms = r2(ekskl * (f.momsSats || 0)), inkl = r2(ekskl + moms);
   const sum = fn => r2((f.betalinger || []).filter(fn).reduce((t, b) => t + b.beloeb, 0)), betalt = sum(b => !b.kredit), krediteret = sum(b => b.kredit);
-  return { ekskl, moms, inkl, betalt, krediteret, rest: f.type === "kredit" ? 0 : r2(inkl - betalt - krediteret) };
+  return { ekskl, moms, inkl, betalt, krediteret, rest: f.type === "kredit" ? r2(Math.max(0, (f.tilbage || 0) - betalt)) : r2(inkl - betalt - krediteret) };
 }
-// kladde, sendt, delvis (partly paid), forfalden (overdue), betalt; a sent credit note is afregnet (settled)
+// Amount incl. VAT on an invoice that is under an open objection: it is not overdue while the objection is open
+const omtvistet = f => r2((f.indsigelser || []).filter(i => !i.svar).reduce((t, i) => t + (f.linjer.find(l => l.sag === i.sag)?.beloeb || 0), 0) * (1 + (f.momsSats || 0)));
+// kladde, sendt, delvis (partly paid), forfalden (overdue), indsigelse (only the disputed part is unpaid after the due date),
+// betalt, krediteret (fully credited). A sent credit note is afregnet, or tilbagebetales while a refund is owed.
 function fakturaStatus(f, idag = today()) {
   if (f.status === "kladde") return "kladde";
-  if (f.type === "kredit") return "afregnet";
   const t = fakturaTotal(f);
+  if (f.type === "kredit") return t.rest > 0 ? "tilbagebetales" : "afregnet";
+  if ((f.kreditSum || 0) >= t.inkl - 0.004) return "krediteret";
   if (t.rest <= 0) return t.betalt > 0 ? "betalt" : "krediteret";
-  if (f.forfald && f.forfald < idag) return "forfalden";
+  if (f.forfald && f.forfald < idag) return t.rest - Math.min(t.rest, omtvistet(f)) > 0.004 ? "forfalden" : "indsigelse";
   return t.betalt > 0 ? "delvis" : "sendt";
 }
-const FAKTURA_STATUS = { kladde: "Kladde", sendt: "Sendt", delvis: "Delvist betalt", forfalden: "Forfalden", betalt: "Betalt", krediteret: "Krediteret", afregnet: "Afregnet" };
+const FAKTURA_STATUS = { kladde: "Kladde", sendt: "Sendt", delvis: "Delvist betalt", forfalden: "Forfalden", indsigelse: "Afventer indsigelse", betalt: "Betalt", krediteret: "Krediteret", afregnet: "Afregnet", tilbagebetales: "Skal tilbagebetales" };
 const fakLinje = c => ({ sag: c.id, sagsnr: c.sagsnr, anlaeg: c.anlaeg, type: c.type, dato: c.dato, godkendt: godkendtTid(c).slice(0, 10), arbejde: str(c.arbejde, 200), beloeb: r2(approved(c)) });
 function nytFakNr(fakt, type, maaned) {
   const pre = `${type === "kredit" ? "KG" : "FG"}-${maaned.slice(2, 4)}${maaned.slice(5, 7)}-`;
@@ -993,45 +1026,61 @@ function fakturaVedFortryd(fakt, c, who, newId) {
     const org = fakt.filter(f => f.type === "faktura" && f.status !== "kladde" && f.linjer.some(l => l.sag === c.id)).pop();
     if (org) out.changed.push(nyKredit(fakt, c, org, rest, `afgørelsen på ${c.sagsnr} er fortrudt efter fakturering (${org.nr}).`, who, newId));
   }
+  // an open objection against the case is answered by the credit note
+  fakt.filter(f => (f.indsigelser || []).some(i => i.sag === c.id && !i.svar)).forEach(f => {
+    const i = f.indsigelser.find(x => x.sag === c.id && !x.svar);
+    i.svar = { udfald: "krediteres", tekst: "Bygherren har fortrudt afgørelsen på sagen, og den krediteres.", af: who, tid: nowStamp() };
+    fakLog(f, who, `Indsigelsen mod ${i.sagsnr} er lukket: sagen krediteres, fordi afgørelsen er fortrudt.`);
+    if (!out.changed.includes(f)) out.changed.push(f);
+  });
   return out;
 }
 const fakNr = v => str(v, 40);
-// org: for a credit note, the invoice it credits (the credit is set off against what is still unpaid there)
-function sendFaktura(f, d, who, stam, org) {
+const gyldigDato = v => /^\d{4}-\d{2}-\d{2}$/.test(v || "") && new Date(v + "T00:00:00Z").toISOString().slice(0, 10) === v;
+// org: for a credit note, the invoice it credits (the credit is set off against what is still unpaid there).
+// alle: every invoice, so the finance system's number is not used twice
+function sendFaktura(f, d, who, stam, org, alle) {
   if (f.status !== "kladde") return "Fakturaen er allerede sendt.";
   if (!f.linjer.length) return "Kladden har ingen sager.";
-  if (!fakNr(d.fakturanr)) return `Skriv ${f.type === "kredit" ? "kreditnotaens" : "fakturaens"} nummer fra økonomisystemet.`;
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(d.dato || "") || d.dato > today()) return "Skriv en gyldig fakturadato (ikke i fremtiden).";
+  const art = f.type === "kredit" ? "kreditnotaens" : "fakturaens";
+  if (!fakNr(d.fakturanr)) return `Skriv ${art} nummer fra økonomisystemet.`;
+  if ((alle || []).some(x => x.id !== f.id && x.sendt?.fakturanr && x.sendt.fakturanr.toLowerCase() === fakNr(d.fakturanr).toLowerCase())) return `Nummeret ${fakNr(d.fakturanr)} er allerede brugt på en anden faktura.`;
+  if (!gyldigDato(d.dato) || d.dato > today()) return "Skriv en gyldig dato (ikke i fremtiden).";
+  if (d.dato < `${f.maaned}-01`) return `Datoen kan ikke ligge før ${maanedNavn(f.maaned)}.`;
   f.status = "sendt"; f.sendt = { dato: d.dato, fakturanr: fakNr(d.fakturanr), af: who, tid: nowStamp() };
   f.forfald = f.type === "kredit" ? d.dato : addDays(d.dato, FAKTURA.betalingsfrist); f.stamdata = stam ? { ...stam } : null;
   fakLog(f, who, `Markeret som sendt. Nummer i økonomisystemet: ${f.sendt.fakturanr}, dato ${dk(d.dato)}${f.type === "kredit" ? "" : `, forfald ${dk(f.forfald)}`}.`);
   if (f.type === "kredit") {
     const k = fakturaTotal(f).inkl, rest = org && org.status !== "kladde" ? fakturaTotal(org).rest : 0, mod = r2(Math.min(k, Math.max(0, rest)));
+    if (org) org.kreditSum = r2((org.kreditSum || 0) + k);
     if (mod > 0) {
       org.betalinger.push({ dato: d.dato, beloeb: mod, kredit: f.nr, af: who, tid: nowStamp() });
       if (fakturaTotal(org).rest <= 0) org.status = "betalt";
       fakLog(org, who, `Kreditnota ${f.nr} på ${kr(mod)} er modregnet i fakturaen.`);
-    }
-    f.afregning = mod >= k ? `Modregnet i ${org.nr}.` : mod > 0 ? `${kr(mod)} modregnet i ${org.nr}. ${kr(r2(k - mod))} tilbagebetales eller modregnes af økonomi.` : `Fakturaen var betalt. ${kr(k)} tilbagebetales eller modregnes af økonomi.`;
+    } else if (org) fakLog(org, who, `Kreditnota ${f.nr} på ${kr(k)} er sendt.`);
+    // what could not be set off has already been paid by the authority and is paid back
+    f.tilbage = r2(k - mod);
+    f.afregning = mod >= k ? `Modregnet i ${org.nr}.` : mod > 0 ? `${kr(mod)} modregnet i ${org.nr}. ${kr(f.tilbage)} skal tilbagebetales.` : `${org ? org.nr : "Fakturaen"} var betalt. ${kr(f.tilbage)} skal tilbagebetales.`;
     fakLog(f, who, f.afregning);
   }
   return null;
 }
+// On an invoice: a payment from the authority. On a credit note: HL's refund to the authority.
 function registrerBetaling(f, d, who) {
-  if (f.type === "kredit") return "Der registreres ikke betalinger på en kreditnota.";
-  if (f.status === "kladde") return "Fakturaen er ikke sendt endnu.";
+  const kredit = f.type === "kredit";
+  if (f.status === "kladde") return `${kredit ? "Kreditnotaen" : "Fakturaen"} er ikke sendt endnu.`;
   const t = fakturaTotal(f), beloeb = r2(Number(d.beloeb));
-  if (t.rest <= 0) return "Fakturaen er allerede betalt.";
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(d.dato || "") || d.dato > today() || d.dato < f.sendt.dato) return "Skriv en gyldig betalingsdato (ikke før fakturadatoen og ikke i fremtiden).";
+  if (t.rest <= 0) return kredit ? "Der er intet at tilbagebetale på kreditnotaen." : "Fakturaen er allerede betalt.";
+  if (!gyldigDato(d.dato) || d.dato > today() || d.dato < f.sendt.dato) return `Skriv en gyldig dato (ikke før ${kredit ? "kreditnotaens" : "fakturaens"} dato og ikke i fremtiden).`;
   if (!(beloeb > 0) || beloeb > t.rest) return `Beløbet skal være mellem 0,01 og ${kr(t.rest)}.`;
   f.betalinger.push({ dato: d.dato, beloeb, af: who, tid: nowStamp() });
-  if (fakturaTotal(f).rest <= 0) f.status = "betalt";
-  fakLog(f, who, `Betaling registreret: ${kr(beloeb)} den ${dk(d.dato)}.`);
+  if (!kredit && fakturaTotal(f).rest <= 0) f.status = "betalt";
+  fakLog(f, who, `${kredit ? "Tilbagebetaling" : "Betaling"} registreret: ${kr(beloeb)} den ${dk(d.dato)}.`);
   return null;
 }
 function registrerRykker(f, d, who) {
-  if (fakturaStatus(f) !== "forfalden") return "Der kan kun sendes rykker på en forfalden faktura.";
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(d.dato || "") || d.dato > today() || d.dato <= f.forfald) return "Skriv en gyldig dato for rykkeren (efter forfaldsdatoen).";
+  if (fakturaStatus(f) !== "forfalden") return "Der kan kun sendes rykker på en forfalden faktura (ikke på et beløb under indsigelse).";
+  if (!gyldigDato(d.dato) || d.dato > today() || d.dato <= f.forfald) return "Skriv en gyldig dato for rykkeren (efter forfaldsdatoen).";
   f.rykkere.push({ dato: d.dato, note: str(d.note, 500), af: who, tid: nowStamp() });
   fakLog(f, who, `Rykker ${f.rykkere.length} registreret den ${dk(d.dato)}.`);
   return null;
@@ -1040,6 +1089,7 @@ function indsigelse(f, d, who) {
   if (f.type !== "faktura" || f.status === "kladde") return "Der kan kun gøres indsigelse mod en sendt faktura.";
   const l = f.linjer.find(x => x.sag === d.sag);
   if (!l) return "Sagen står ikke på fakturaen.";
+  if (f.indsigelser.some(i => i.sag === d.sag && i.svar?.udfald === "krediteres")) return "Sagen er allerede krediteret.";
   if (f.indsigelser.some(i => i.sag === d.sag && !i.svar)) return "Der er allerede en åben indsigelse mod sagen.";
   const tekst = str(d.tekst, 2000);
   if (tekst.length < 5) return "Skriv, hvad indsigelsen går ud på.";
@@ -1072,14 +1122,19 @@ function fakNoegletal(fakt, idag = today()) {
   const y = idag.slice(0, 4), ly = String(+y - 1), sendt = fakt.filter(f => f.status !== "kladde"), sum = (l, fn) => r2(l.reduce((t, x) => t + fn(x), 0));
   const fk = sendt.filter(f => f.type === "faktura"), kn = sendt.filter(f => f.type === "kredit");
   const bet = fk.flatMap(f => f.betalinger.filter(b => !b.kredit));
-  const aabne = fk.map(f => ({ f, t: fakturaTotal(f) })).filter(x => x.t.rest > 0);
-  const forf = aabne.filter(x => x.f.forfald < idag), venter = aabne.filter(x => x.f.forfald >= idag);
-  const naeste = venter.slice().sort((a, b) => a.f.forfald.localeCompare(b.f.forfald))[0];
+  // the part under an open objection is not overdue: it waits with the rest
+  const aabne = fk.map(f => { const t = fakturaTotal(f), tvist = r2(Math.min(t.rest, omtvistet(f))), due = f.forfald < idag; return { f, t, tvist, due, forf: due ? r2(t.rest - tvist) : 0, venter: due ? tvist : t.rest }; }).filter(x => x.t.rest > 0);
+  const forf = aabne.filter(x => x.forf > 0), venter = aabne.filter(x => x.venter > 0);
+  // next due date: only invoices not yet due
+  const naeste = aabne.filter(x => !x.due).sort((a, b) => a.f.forfald.localeCompare(b.f.forfald));
+  const naesteDato = naeste[0]?.f.forfald, sammeDag = naeste.filter(x => x.f.forfald === naesteDato);
   return {
     betaltIAar: sum(bet.filter(b => b.dato.startsWith(y)), b => b.beloeb), betaltSidsteAar: sum(bet.filter(b => b.dato.startsWith(ly)), b => b.beloeb),
     faktureretIAar: sum(fk.filter(f => f.sendt.dato.startsWith(y)), f => fakturaTotal(f).inkl), krediteretIAar: sum(kn.filter(f => f.sendt.dato.startsWith(y)), f => fakturaTotal(f).inkl),
-    venter: sum(venter, x => x.t.rest), venterAntal: venter.length, forfaldent: sum(forf, x => x.t.rest), forfaldentAntal: forf.length,
-    naeste: naeste ? { dato: naeste.f.forfald, beloeb: naeste.t.rest, nr: naeste.f.nr, id: naeste.f.id } : null, kladder: fakt.filter(f => f.status === "kladde").length,
+    venter: sum(venter, x => x.venter), venterAntal: venter.length, forfaldent: sum(forf, x => x.forf), forfaldentAntal: forf.length,
+    omtvistet: sum(aabne, x => x.tvist),
+    tilgode: sum(kn, f => fakturaTotal(f).rest), tilgodeAntal: kn.filter(f => fakturaTotal(f).rest > 0).length,
+    naeste: naesteDato ? { dato: naesteDato, beloeb: sum(sammeDag, x => x.t.rest), antal: sammeDag.length, nr: sammeDag[0].f.nr, id: sammeDag[0].f.id } : null, kladder: fakt.filter(f => f.status === "kladde").length,
   };
 }
 // Billing details per authority, kept by finance. EAN (GLN) and CVR are checked with their check digits.
@@ -1222,7 +1277,7 @@ const api = {
   FEJLKATALOG, FEJL, normFejl, initReport, OMRAADER, OMRAADER_TILSYN, fejlOpslag, klasseNavn, frist, responsTid, fmtMin, isStamp, isTime, dkStamp, arbejdsdag, vinduet,
   KATEGORIER, EFTERSYN_POSTER, TEGNINGER, kildeFor, KOMPONENTTYPER, KTYPE, POST_KTYPE, AARSAGER, GARANTI_AARSAGER, grundbestand, idriftsat, register, aktive, underGaranti, addMonths, monthsBetween, fmtAge,
   runChecks, worst, missingFields, HL_MYN, egenMyndighed, eftersynStatus, responsUr, godkendtTid, stampMin, FAKTURA, FAKTURA_STATUS, MAANEDER, maanedNavn, fakturerbar, linjeSum, fakturaTotal, fakturaStatus, danKladder, fakturaVedFortryd,
-  sendFaktura, registrerBetaling, registrerRykker, indsigelse, svarIndsigelse, normStam, eanOk, cvrOk, seedFakturaer, seedStamdata, addDays, ikkeFaktureret, forfaldenDage, fakNoegletal, MYNDIGHEDER, publicCase, caseFields, draftProblem, submitCase, resubmitCase, decideCase, markSheet,
+  sendFaktura, registrerBetaling, omtvistet, gyldigDato, antalProblem, HELE_ENHEDER, MAKS_ANTAL, NO_REPORT_TYPES, egenReport, registrerRykker, indsigelse, svarIndsigelse, normStam, eanOk, cvrOk, seedFakturaer, seedStamdata, addDays, ikkeFaktureret, forfaldenDage, fakNoegletal, MYNDIGHEDER, publicCase, caseFields, draftProblem, submitCase, resubmitCase, decideCase, markSheet,
   POSTTEKST, EJER, FILTYPER, DOKKRAV, dokKrav, mastAntal, MALING_KOMMUNER, INDEHOLDT, ENHEDER, FARVE, udskiftet, masterFor, allFiles, lineDok,
   createCase, updateCase, saveProblem, nextSagsnr,
   METODER, AFV_STATUS, CHECK_STATUS, ALLE_KLASSER, tilsynTider, tilsynFrister, tilsynResultat, tilsynHarAfv, tilsynAaben, tilsynAfvigelser, nytTilsynNr, saveTilsyn, SEED_TILSYN, withReport, HL, reportProblem, createReport, openReport, publicReport, SEED_REPORTS,
