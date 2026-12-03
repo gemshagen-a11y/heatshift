@@ -1165,8 +1165,8 @@ function syncUdsk() {
 function renderUdsk() {
   const box = document.getElementById("udsk-box");
   const krav = Object.entries(udskKrav());
-  const intro = krav.length ? `<p class="hint" style="margin:0 0 8px">Fakturaen indeholder ${krav.map(([t, n]) => `${n} × ${ktNavn(t).toLowerCase()}`).join(", ")}. Vælg hvilke komponenter der er skiftet, og angiv årsag og nyt serienummer.</p>`
-    : `<p class="hint" style="margin:0 0 8px">Ingen komponentposter på fakturaen. Tilføj kun en linje, hvis der er skiftet komponenter, fx under garanti.</p>`;
+  const intro = krav.length ? `<p class="hint" style="margin:0 0 8px">Fakturaen indeholder ${krav.map(([t, n]) => `${n} × ${ktNavn(t).toLowerCase()}`).join(", ")}.</p>`
+    : "";
   if (!draft.anlaeg) { box.innerHTML = intro + `<p class="hint" style="margin:0">Vælg anlæg først.</p>`; return; }
   const reg = register(cases, currentDraftCase());
   box.innerHTML = intro + (draft.udskiftninger.length ? `<div class="tbl-wrap"><table class="lines">
@@ -1190,7 +1190,7 @@ function renderFejl() {
   const rt = responsTid(draft);
   document.getElementById("klasse-info").innerHTML = eft && !rt ? "Fejltype er ikke påkrævet ved eftersyn." : rt
     ? `<b>${rt.f.klasser.map(klasseNavn).join(" eller ")}.</b> ${rt.respFrist ? `Arbejdet skal startes senest ${dkStamp(rt.respFrist)}${rt.flere ? " (strengeste klasse; bygherren kan vælge den anden ved tilsyn)" : ""}` : "Frist efter aftale"}.`
-    : "Vælg anlægsdel og fejltype fra Appendix A. Fejlklassen bestemmer responstiden.";
+    : "";
 }
 
 function currentDraftCase() {
@@ -2260,7 +2260,7 @@ function prMyndighedHtml() {
 }
 const ventendeHtml = () => {
   const ms = [...new Set(ventende.map(v => v.myndighed))].sort((a, b) => a.localeCompare(b, "da")), sum = l => l.reduce((t, v) => t + v.beloeb, 0);
-  return `<section class="card"><div class="card-h"><h2>Kommer på kladden ${naesteKoersel()}</h2><span class="meta">${ventende.length} ${ventende.length === 1 ? "sag" : "sager"} · ${kr(sum(ventende))} ekskl. moms</span></div>
+  return `<section class="card"><div class="card-h"><h2>Kommer på kladden ${naesteKoersel()}</h2>${ventende.length ? `<span class="meta">${ventende.length} ${ventende.length === 1 ? "sag" : "sager"} · ${kr(sum(ventende))} ekskl. moms</span>` : ""}</div>
     ${ms.length ? `<div class="tbl-wrap"><table class="rt"><thead><tr><th>Vejmyndighed</th><th class="r">Sager</th><th class="r">Beløb ekskl. moms</th></tr></thead><tbody>
     ${ms.map(m => { const l = ventende.filter(v => v.myndighed === m); return `<tr><td>${esc(m)}</td><td class="r num">${l.length}</td><td class="r num">${kr(sum(l))}</td></tr>`; }).join("")}</tbody></table></div>`
       : `<div class="empty">Ingen godkendte sager venter.</div>`}</section>`;
