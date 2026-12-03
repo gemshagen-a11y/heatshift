@@ -92,12 +92,14 @@ function visibleCases(u) {
   const all = L.allCases();
   if (u.role === "kontrol") return all;
   if (u.role === "lev") return all.map(c => { const x = { ...c }; delete x.overfoert; return x; });
+  if (u.role === "okonomi") return [];
   return all.filter(c => core.isApproved(c) && core.egenMyndighed(c.anlaeg, u.myndighed)).map(core.publicCase);
 }
 // Road authorities see only the reports they made themselves, and not how ITS handles them
 function visibleReports(u) {
   const all = L.allReports();
   if (u.role === "myn") return all.filter(r => r.anmelder.type === "Vejmyndighed" && r.anmelder.org === u.myndighed).map(core.initReport).map(core.publicReport);
+  if (u.role === "okonomi") return [];
   return all.map(core.initReport);
 }
 function canReadFile(u, f) {
@@ -137,6 +139,43 @@ const upToDate = (c, rev) => { if (rev != null && Number(rev) !== (c.rev || 0)) 
 const findReport = id => L.allReports().find(r => r.id === id) || (() => { throw new HttpError(404, "Fejlmeldingen findes ikke."); })();
 const findCase = id => L.allCases().find(c => c.id === id) || (() => { throw new HttpError(404, "Sagen findes ikke."); })();
 const done = r => { if (r.error) throw new HttpError(422, r.error); return r.case; };
+
+// ---------- invoicing ----------
+// The monthly run happens lazily: whenever finance data is read, last month's drafts are made if missing
+function fakturaer() {
+  return L.tx(() => {
+    const fakt = L.allFakturaer();
+    core.danKladder(fakt, L.allCases(), core.today(), () => crypto.randomUUID()).forEach(f => { L.saveFaktura(f); L.audit(null, "Fakturakladde dannet", null, `${f.nr} ${f.myndighed}, ${f.linjer.length} sager`); });
+    return fakt;
+  });
+}
+// Finance and the Employer see everything; a road authority sees its own invoices once they are sent
+function visibleFakturaer(u, fakt) {
+  if (u.role === "okonomi" || u.role === "kontrol") return fakt;
+  return fakt.filter(f => f.myndighed === u.myndighed && f.status !== "kladde");
+}
+const fakNotFound = () => { throw new HttpError(404, "Fakturaen findes ikke."); };
+const fakUpToDate = (f, rev) => { if (rev != null && Number(rev) !== (f.rev || 0)) throw new HttpError(409, "Fakturaen er ændret, siden du åbnede den. Siden er opdateret. Prøv igen."); };
+const fakWho = u => `${u.name} (${u.role === "okonomi" ? "Økonomi" : u.role === "kontrol" ? "Bygherre" : u.myndighed})`;
+// One handler per invoice action: role check, freshness check, the rule in core.js, save and audit
+function fakturaAction(roles, fn) {
+  return async (req, res, id) => {
+    const u = requireUser(req, roles);
+    const p = obj(await readJson(req, 1e5));
+    fakturaer();
+    L.tx(() => {
+      const fakt = L.allFakturaer(), f = fakt.find(x => x.id === id) || fakNotFound();
+      if (u.role === "myn" && (f.myndighed !== u.myndighed || f.status === "kladde")) fakNotFound();
+      fakUpToDate(f, p.rev);
+      const r = fn(u, p, f, fakt);
+      if (r.error) throw new HttpError(422, r.error);
+      (r.save || [f]).forEach(L.saveFaktura);
+      L.audit(u, r.audit, null, `${f.nr} ${f.myndighed}${r.detail ? ": " + r.detail : ""}`, clientIp(req));
+    });
+    send(res, 200, { id });
+  };
+}
+const err = e => e ? { error: e } : null;
 
 // ---------- routes ----------
 const routes = [
@@ -314,6 +353,11 @@ const routes = [
       const files = resolveFiles(u, p.files, L.allTilsyn().filter(t => t.sag === c.id).flatMap(t => t.fotos || []));
       done(core.decideCase(c, { action: p.action, lines: p.lines, betaler: p.betaler, msg: p.msg, files }));
       L.saveCase(c); attach(files, c.id);
+      if (p.action === "undo") {
+        const fakt = L.allFakturaer(), r = core.fakturaVedFortryd(fakt, c, fakWho(u), () => crypto.randomUUID());
+        r.removed.forEach(L.deleteFaktura); r.changed.forEach(L.saveFaktura);
+        r.changed.filter(f => f.type === "kredit").forEach(f => L.audit(u, "Kreditnota dannet", c, `${f.nr} for ${f.kreditFor}, ${core.kr(core.fakturaTotal(f).inkl)}`, clientIp(req)));
+      }
       const label = { approve: core.STATUS[c.status], retur: "Sendt retur", reject: "Afvist", undo: "Afgørelse fortrudt" }[p.action];
       L.audit(u, label, c, p.action === "approve" ? `Godkendt ${core.kr(core.approved(c))} af ${core.kr(core.total(c))}, betales af ${c.betaler}` : String(p.msg || "").slice(0, 200), clientIp(req));
     });
@@ -329,8 +373,40 @@ const routes = [
     }));
     send(res, 200, { ok: true });
   }],
+  // Invoicing: finance runs it, the Employer follows along and answers objections, road authorities see their own
+  ["GET", /^\/api\/okonomi$/, async (req, res) => {
+    const u = requireUser(req, ["okonomi", "kontrol", "myn"]);
+    const fakt = fakturaer(), stam = L.allStamdata(), intern = u.role !== "myn";
+    send(res, 200, { idag: core.today(), fakturaer: visibleFakturaer(u, fakt), stamdata: intern ? stam : (stam[u.myndighed] ? { [u.myndighed]: stam[u.myndighed] } : {}),
+      ventende: intern ? core.ikkeFaktureret(fakt, L.allCases()) : [] });
+  }],
+  ["POST", /^\/api\/fakturaer\/([^/]+)\/send$/, fakturaAction(["okonomi"], (u, p, f, fakt) => {
+    const org = f.kreditFor ? fakt.find(x => x.nr === f.kreditFor) : null;
+    return err(core.sendFaktura(f, { fakturanr: p.fakturanr, dato: p.dato }, fakWho(u), L.allStamdata()[f.myndighed] || null, org))
+      || { save: org ? [f, org] : [f], audit: f.type === "kredit" ? "Kreditnota sendt" : "Faktura sendt", detail: `nr. ${f.sendt.fakturanr}, ${core.kr(core.fakturaTotal(f).inkl)}` };
+  })],
+  ["POST", /^\/api\/fakturaer\/([^/]+)\/betaling$/, fakturaAction(["okonomi"], (u, p, f) =>
+    err(core.registrerBetaling(f, { dato: p.dato, beloeb: p.beloeb }, fakWho(u))) || { audit: "Betaling registreret", detail: `${core.kr(f.betalinger.at(-1).beloeb)} den ${f.betalinger.at(-1).dato}` })],
+  ["POST", /^\/api\/fakturaer\/([^/]+)\/rykker$/, fakturaAction(["okonomi"], (u, p, f) =>
+    err(core.registrerRykker(f, { dato: p.dato, note: p.note }, fakWho(u))) || { audit: "Rykker registreret", detail: p.dato })],
+  ["POST", /^\/api\/fakturaer\/([^/]+)\/indsigelse$/, fakturaAction(["myn"], (u, p, f) =>
+    err(core.indsigelse(f, { sag: String(p.sag || ""), tekst: p.tekst }, fakWho(u))) || { audit: "Indsigelse mod faktura", detail: f.indsigelser.at(-1).sagsnr })],
+  ["POST", /^\/api\/fakturaer\/([^/]+)\/svar$/, fakturaAction(["okonomi", "kontrol"], (u, p, f, fakt) => {
+    const r = core.svarIndsigelse(fakt, f, { sag: String(p.sag || ""), udfald: p.udfald, tekst: p.tekst }, fakWho(u), L.allCases(), () => crypto.randomUUID());
+    return r.error ? r : { save: r.kredit ? [f, r.kredit] : [f], audit: "Indsigelse besvaret", detail: `${p.udfald}${r.kredit ? ", kreditnota " + r.kredit.nr : ""}` };
+  })],
+  ["POST", /^\/api\/stamdata$/, async (req, res) => {
+    const u = requireUser(req, ["okonomi"]);
+    const p = obj(await readJson(req, 1e5));
+    if (!core.MYNDIGHEDER.includes(p.myndighed) || p.myndighed === core.HL_MYN) throw new HttpError(422, "Ukendt vejmyndighed.");
+    const r = core.normStam(p);
+    if (r.error) throw new HttpError(422, r.error);
+    L.saveStamdata(p.myndighed, { ...r.stam, opdateret: core.nowStamp(), af: fakWho(u) });
+    L.audit(u, "Stamdata ændret", null, `${p.myndighed}: EAN ${r.stam.ean || "mangler"}`, clientIp(req));
+    send(res, 200, { ok: true });
+  }],
   ["GET", /^\/api\/audit$/, async (req, res) => {
-    requireUser(req, ["kontrol"]);
+    requireUser(req, ["kontrol", "okonomi"]);
     send(res, 200, { entries: db.prepare("SELECT ts, username AS user, action, sagsnr, detail FROM audit ORDER BY id DESC LIMIT 500").all() });
   }],
 ];

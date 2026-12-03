@@ -16,7 +16,7 @@ db.exec(`
   PRAGMA foreign_keys = ON;
   CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY, username TEXT UNIQUE NOT NULL, name TEXT NOT NULL,
-    role TEXT NOT NULL CHECK (role IN ('kontrol', 'lev', 'myn')), myndighed TEXT, phone TEXT NOT NULL,
+    role TEXT NOT NULL CHECK (role IN ('kontrol', 'lev', 'myn', 'okonomi')), myndighed TEXT, phone TEXT NOT NULL,
     pw_hash TEXT NOT NULL, active INTEGER NOT NULL DEFAULT 1, failed INTEGER NOT NULL DEFAULT 0,
     locked_until INTEGER NOT NULL DEFAULT 0, created TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS sessions (
@@ -26,6 +26,9 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS cases (id TEXT PRIMARY KEY, seq INTEGER NOT NULL, data TEXT NOT NULL, updated TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS reports (id TEXT PRIMARY KEY, created TEXT NOT NULL, data TEXT NOT NULL, updated TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS tilsyn (id TEXT PRIMARY KEY, created TEXT NOT NULL, data TEXT NOT NULL, updated TEXT NOT NULL);
+  -- invoice drafts, invoices and credit notes to the road authorities, and their billing details
+  CREATE TABLE IF NOT EXISTS fakturaer (id TEXT PRIMARY KEY, nr TEXT UNIQUE NOT NULL, data TEXT NOT NULL, updated TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS stamdata (myndighed TEXT PRIMARY KEY, data TEXT NOT NULL, updated TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS files (
     id TEXT PRIMARY KEY, name TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL, sha256 TEXT NOT NULL,
     uploaded_by INTEGER NOT NULL REFERENCES users(id), case_id TEXT, created TEXT NOT NULL);
@@ -36,6 +39,18 @@ db.exec(`
   CREATE TRIGGER IF NOT EXISTS audit_no_update BEFORE UPDATE ON audit BEGIN SELECT RAISE(ABORT, 'audit log is append-only'); END;
   CREATE TRIGGER IF NOT EXISTS audit_no_delete BEFORE DELETE ON audit BEGIN SELECT RAISE(ABORT, 'audit log is append-only'); END;
 `);
+// Databases made before the finance role existed: rebuild the users table with the new role list
+if (!/'okonomi'/.test(db.prepare("SELECT sql FROM sqlite_master WHERE name = 'users'").get().sql)) {
+  db.exec("PRAGMA foreign_keys = OFF");
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const sql = db.prepare("SELECT sql FROM sqlite_master WHERE name = 'users'").get().sql
+      .replace("CREATE TABLE users", "CREATE TABLE users_new").replace(/CHECK \(role IN \([^)]*\)\)/, "CHECK (role IN ('kontrol', 'lev', 'myn', 'okonomi'))");
+    db.exec(sql);
+    db.exec("INSERT INTO users_new SELECT * FROM users; DROP TABLE users; ALTER TABLE users_new RENAME TO users;");
+    db.exec("COMMIT");
+  } catch (e) { db.exec("ROLLBACK"); throw e; } finally { db.exec("PRAGMA foreign_keys = ON"); }
+}
 
 // ---------- passwords ----------
 const SCRYPT = { N: 16384, r: 8, p: 1, len: 64 };
@@ -62,7 +77,7 @@ const sha256 = s => crypto.createHash("sha256").update(s).digest("hex");
 const USER_COLS = "id, username, name, role, myndighed, phone, active";
 function createUser({ username, name, role, phone, myndighed, password }) {
   if (!/^[a-z0-9._-]{3,40}$/.test(username)) throw new Error("Brugernavn: 3-40 tegn, små bogstaver, tal, punktum, bindestreg eller understreg.");
-  if (!["kontrol", "lev", "myn"].includes(role)) throw new Error("Rolle skal være kontrol, lev eller myn.");
+  if (!["kontrol", "lev", "myn", "okonomi"].includes(role)) throw new Error("Rolle skal være kontrol, lev, myn eller okonomi.");
   if (role === "myn" && !core.MYNDIGHEDER.includes(myndighed)) throw new Error("Ukendt myndighed. Vælg en af: " + core.MYNDIGHEDER.join(", "));
   if (!/^\+?[0-9 ]{8,16}$/.test(phone || "")) throw new Error("Telefonnummer mangler eller er ugyldigt (fx +45 12 34 56 78).");
   const bad = passwordProblem(password);
@@ -94,6 +109,14 @@ const allTilsyn = () => db.prepare("SELECT data FROM tilsyn ORDER BY created").a
 const saveTilsynRow = t => db.prepare("INSERT INTO tilsyn (id, created, data, updated) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data, updated = excluded.updated")
   .run(t.id, t.oprettet, JSON.stringify(t), new Date().toISOString());
 const deleteTilsyn = id => db.prepare("DELETE FROM tilsyn WHERE id = ?").run(id);
+// Invoices to the road authorities and the billing details finance keeps per authority
+const allFakturaer = () => db.prepare("SELECT data FROM fakturaer ORDER BY nr").all().map(r => JSON.parse(r.data));
+const saveFaktura = f => db.prepare("INSERT INTO fakturaer (id, nr, data, updated) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data, updated = excluded.updated")
+  .run(f.id, f.nr, JSON.stringify(f), new Date().toISOString());
+const deleteFaktura = id => db.prepare("DELETE FROM fakturaer WHERE id = ? AND json_extract(data, '$.status') = 'kladde'").run(id);
+const allStamdata = () => Object.fromEntries(db.prepare("SELECT myndighed, data FROM stamdata").all().map(r => [r.myndighed, JSON.parse(r.data)]));
+const saveStamdata = (m, d) => db.prepare("INSERT INTO stamdata (myndighed, data, updated) VALUES (?, ?, ?) ON CONFLICT(myndighed) DO UPDATE SET data = excluded.data, updated = excluded.updated")
+  .run(m, JSON.stringify(d), new Date().toISOString());
 function tx(fn) {
   db.exec("BEGIN IMMEDIATE");
   try { const r = fn(); db.exec("COMMIT"); return r; } catch (e) { db.exec("ROLLBACK"); throw e; }
@@ -124,4 +147,5 @@ const getFile = id => db.prepare("SELECT * FROM files WHERE id = ?").get(id);
 const filePath = id => path.join(FILE_DIR, id.replace(/[^0-9a-f-]/gi, ""));
 
 module.exports = { core, db, DATA_DIR, hashPassword, verifyPassword, DUMMY_HASH, passwordProblem, sha256, createUser, getUser, publicUser, audit,
-  allCases, saveCase, allReports, saveReport, allTilsyn, saveTilsynRow, deleteTilsyn, tx, storeFile, getFile, filePath, FILE_TYPES, USER_COLS };
+  allCases, saveCase, allReports, saveReport, allTilsyn, saveTilsynRow, deleteTilsyn,
+  allFakturaer, saveFaktura, deleteFaktura, allStamdata, saveStamdata, tx, storeFile, getFile, filePath, FILE_TYPES, USER_COLS };

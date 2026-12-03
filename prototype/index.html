@@ -463,6 +463,25 @@ small.hint, .hint small { font-size: 12px; }
 .tfoto button { position: absolute; top: 4px; right: 4px; width: 30px; height: 30px; border-radius: 50%; border: 0; background: rgba(0, 0, 0, .6); color: #fff; font-size: 18px; line-height: 1; }
 .tactions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 12px 16px; position: sticky; bottom: 0; z-index: 3; }
 @media (max-width: 700px) { .tactions .btn { flex: 1 1 100%; } .tactions .btn.link { flex: 0 1 auto; margin-left: 0 !important; } .tl-r { max-width: 45%; } }
+/* Invoicing */
+.sec-h { font-size: 15px; margin: 18px 0 10px; }
+.sub-h { font-size: 13px; margin: 14px 0 6px; color: var(--fg-weak); }
+tr.clickrow { cursor: pointer; } tr.clickrow:hover td { background: var(--row-hover); }
+tr.sel td { background: var(--brand-tint); }
+tfoot td { border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+tfoot tr.sum td { border-top: 2px solid var(--line-strong); }
+.ind { border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; }
+.ind.aaben { border-color: var(--warning-dot); background: var(--warning-bg); }
+.ind p { margin: 6px 0; white-space: pre-wrap; }
+.ind .svar { border-left: 3px solid var(--brand); padding-left: 10px; margin-top: 8px; }
+.print-only { display: none; }
+@media (max-width: 700px) { .tiles.fin { grid-template-columns: repeat(2, minmax(0, 1fr)); } .tiles.fin .tv { font-size: 19px; } }
+@media print {
+  header.gh, #appnav, .foot, #toast, #stale, .noprint, .viztip { display: none !important; }
+  body { background: #fff; } .card { box-shadow: none !important; break-inside: avoid; }
+  .print-only { display: block; font-size: 12px; margin-bottom: 10px; }
+  .record { display: block; } .rec-side { margin-top: 12px; }
+}
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 </style>
 
@@ -479,6 +498,7 @@ small.hint, .hint small { font-size: 12px; }
         <button id="role-kontrol" data-role="kontrol">Bygherre</button>
         <button id="role-lev" data-role="lev">ITS Teknik</button>
         <button id="role-myn" data-role="myn">Vejmyndighed</button>
+        <button id="role-okonomi" data-role="okonomi">Økonomi</button>
       </div>
     </div>
   </div>

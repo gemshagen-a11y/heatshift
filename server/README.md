@@ -22,6 +22,7 @@ Login sker i to trin: brugernavn og adgangskode, derefter en kode med 6 cifre pr
 npm run admin -- add-user hanne --name "Hanne Jensen" --role kontrol --phone +4512345678
 npm run admin -- add-user its-mads --name "Mads Krogh" --role lev --phone +4523456789
 npm run admin -- add-user herlev --name "Herlev Kommune" --role myn --myndighed "Herlev Kommune" --phone +4534567890
+npm run admin -- add-user hl-okonomi --name "HL Økonomi" --role okonomi --phone +4556789012
 npm run admin -- add-user hl-drift --name "HL Drift" --role myn --myndighed "Hovedstadens Letbane (HL)" --phone +4545678901
 npm run admin -- list-users
 npm run admin -- set-password hanne
@@ -33,9 +34,10 @@ Adgangskoden spørges der om uden at den vises. Den skal være mindst 12 tegn.
 
 | Rolle | Hvem | Må |
 |---|---|---|
-| `kontrol` | Bygherre | Melde fejl, se alle fejlmeldinger og sager, lave tilsyn, godkende, afvise, sende retur, fortryde, regneark, revisionslog |
+| `kontrol` | Bygherre | Melde fejl, se alle fejlmeldinger og sager, lave tilsyn, godkende, afvise, sende retur, fortryde, regneark, følge faktureringen og svare på indsigelser, revisionslog |
 | `lev` | ITS Teknik | Se og åbne fejlmeldinger, oprette sager (også fra en fejlmelding), gemme dem undervejs, sende til kontrol, rette og genindsende sager, der er sendt retur |
-| `myn` | Kommune, Vejdirektoratet, DTU eller Hovedstadens Letbane (HL) | Melde fejl på egne anlæg, se egne fejlmeldinger, se godkendte sager på egne anlæg i renset form, se egen afregning. HL har alle 59 kryds som egne anlæg |
+| `myn` | Kommune, Vejdirektoratet, DTU eller Hovedstadens Letbane (HL) | Melde fejl på egne anlæg, se egne fejlmeldinger, se godkendte sager på egne anlæg i renset form, se egne sendte fakturaer og nøgletal, gøre indsigelse mod en sag på en faktura. HL har alle 59 kryds som egne anlæg, men får ingen fakturaer (HL betaler som bygherre) |
+| `okonomi` | HL Økonomi | Fakturering til vejmyndighederne: kontrollere og sende kladder (med nummeret fra økonomisystemet), registrere betalinger og rykkere, svare på indsigelser, vedligeholde stamdata (EAN, CVR, reference, kontakt), revisionslog. Ser ingen sager eller fejlmeldinger |
 
 ### Indstillinger (miljøvariabler)
 
@@ -55,8 +57,8 @@ Adgangskoden spørges der om uden at den vises. Den skal være mindst 12 tegn.
 - **Adgangskontrol på serveren.** Serveren afgør, hvad hver rolle får at se. Vejmyndigheder får kun en renset kopi af godkendte sager på egne anlæg, uden historik, beskeder, afviste poster eller fakturerede beløb. Filer udleveres kun, hvis brugeren må se sagen.
 - **Reglerne køres igen på serveren.** Påkrævede felter, kontrolregler og godkendelsesregler kommer fra den samme `core.js` som i browseren, og serveren kører dem igen. Priser tages altid fra tilbudslisten, aldrig fra det, browseren sender.
 - **Filer**: kun tilladte typer (pdf, jpg, png, heic, eml, msg, txt, docx, xlsx, csv), højst 10 MB, gemt uden for webmappen med tilfældigt navn og SHA-256. Filer, der ikke kobles til en sag inden for et døgn, slettes.
-- **Revisionslog**: login, uploads, indsendelser, afgørelser og regneark logges med bruger, tid og IP. Tabellen har databaseregler, der forhindrer ændring og sletning.
-- **Samtidige ændringer**: hver sag har et versionsnummer. En afgørelse eller rettelse, der sendes fra en forældet side, afvises (409), og siden henter den nye version. Siden tjekker også selv for ændringer fra andre og tilbyder at opdatere.
+- **Revisionslog**: login, uploads, indsendelser, afgørelser, regneark og alle økonomihandlinger (kladde dannet, sendt, betaling, rykker, indsigelse, svar, kreditnota, stamdata) logges med bruger, tid og IP. Tabellen har databaseregler, der forhindrer ændring og sletning.
+- **Samtidige ændringer**: hver sag og hver faktura har et versionsnummer. En afgørelse eller rettelse, der sendes fra en forældet side, afvises (409), og siden henter den nye version. Siden tjekker også selv for ændringer fra andre og tilbyder at opdatere.
 - **Robusthed**: forkert udformede forespørgsler afvises med en fejlbesked i stedet for at give serverfejl.
 - **Beskyttelse i browseren**: Content-Security-Policy, `X-Frame-Options`, `nosniff` og krav om en særlig header på alle ændringer (mod CSRF).
 
@@ -69,7 +71,9 @@ Adgangskoden spørges der om uden at den vises. Den skal være mindst 12 tegn.
 5. **Opbevaring og sletning** efter bogføringsloven og Metroselskabets arkivregler, og en GDPR-vurdering.
 6. **Flere leverandører**: I dag ser leverandør-rollen alle sager. Med flere leverandører skal sager knyttes til en leverandør.
 7. **Overvågning, logopsamling og sikkerhedstest** (penetrationstest), før systemet åbnes udadtil.
-8. **Database**: SQLite er fint til én server. Til flere servere eller høj tilgængelighed bør der skiftes til fx Azure SQL eller PostgreSQL.
+8. **Økonomisystemet**: Portalen laver fakturagrundlaget. Selve e-fakturaen (OIOUBL via NemHandel) sendes fra HL's økonomisystem, og nummeret skrives i portalen. Næste skridt kan være at sende grundlaget til økonomisystemet automatisk og hente betalinger derfra i stedet for at taste dem.
+9. **Moms** er sat til 25 % oven i det godkendte beløb (`FAKTURA.momsSats` i `core.js`). Det skal afklares med HL's økonomi, om viderefaktureringen er momspligtig.
+10. **Database**: SQLite er fint til én server. Til flere servere eller høj tilgængelighed bør der skiftes til fx Azure SQL eller PostgreSQL.
 
 ## Filer
 
@@ -94,7 +98,12 @@ Adgangskoden spørges der om uden at den vises. Den skal være mindst 12 tegn.
 | POST | `/api/reports` | kontrol, myn (kun egne anlæg) |
 | POST | `/api/reports/:id/open` | lev |
 | POST | `/api/cases` (`mode`: `save` eller `submit`) · `/api/cases/:id/update` · `/api/cases/:id/resubmit` | lev |
-| POST | `/api/cases/:id/decision` · `/api/sheet` · GET `/api/audit` | kontrol |
+| POST | `/api/cases/:id/decision` · `/api/sheet` | kontrol |
+| GET | `/api/audit` | kontrol, okonomi |
 | POST | `/api/tilsyn` (opret eller ret, idempotent med klientens `newId`) · `/api/tilsyn/:id/delete` | kontrol |
+| GET | `/api/okonomi` (fakturaer, stamdata, godkendte sager der ikke er faktureret endnu; danner sidste måneds kladder, hvis de mangler) | okonomi, kontrol, myn (kun egne sendte) |
+| POST | `/api/fakturaer/:id/send` · `/betaling` · `/rykker` · `/api/stamdata` | okonomi |
+| POST | `/api/fakturaer/:id/indsigelse` | myn (egne sendte fakturaer) |
+| POST | `/api/fakturaer/:id/svar` (`udfald`: `fastholdt` eller `krediteres`) | okonomi, kontrol |
 
 Tilsyn og deres fotos er kun for bygherren. ITS kan først se et tilsynsfoto, når det er sendt med en besked på en sag eller med en fejlmelding.

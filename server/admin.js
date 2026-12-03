@@ -1,5 +1,5 @@
 // Command line administration for the test server.
-//   node admin.js add-user <brugernavn> --name "Navn" --role kontrol|lev|myn --phone +4512345678 [--myndighed "Herlev Kommune"] [--password ...]
+//   node admin.js add-user <brugernavn> --name "Navn" --role kontrol|lev|myn|okonomi --phone +4512345678 [--myndighed "Herlev Kommune"] [--password ...]
 //   node admin.js list-users
 //   node admin.js disable-user <brugernavn>     node admin.js enable-user <brugernavn>
 //   node admin.js set-password <brugernavn> [--password ...]
@@ -65,6 +65,9 @@ const commands = {
       JSON.parse(JSON.stringify(core.SEED)).map(core.initCase).forEach(L.saveCase);
       JSON.parse(JSON.stringify(core.SEED_REPORTS)).forEach(L.saveReport);
       JSON.parse(JSON.stringify(core.SEED_TILSYN)).forEach(L.saveTilsynRow);
+      const fakt = core.seedFakturaer(L.allCases());
+      fakt.forEach(L.saveFaktura);
+      Object.entries(core.seedStamdata(fakt)).forEach(([m, d]) => L.saveStamdata(m, d));
       console.log(`${core.SEED.length} eksempelsager og ${core.SEED_REPORTS.length} fejlmeldinger lagt ind.`);
     } else console.log("Der er allerede sager i databasen. Eksempelsager springes over.");
     const demo = [
@@ -74,6 +77,7 @@ const commands = {
       { username: "vejdir", name: "Vejdirektoratet (test)", role: "myn", phone: "+4544444444", myndighed: "Vejdirektoratet" },
       { username: "dtu", name: "DTU (test)", role: "myn", phone: "+4555555555", myndighed: "DTU" },
       { username: "letbane", name: "Hovedstadens Letbane (test)", role: "myn", phone: "+4566666666", myndighed: core.HL_MYN },
+      { username: "okonomi", name: "HL Økonomi (test)", role: "okonomi", phone: "+4577777777" },
     ];
     const made = [];
     for (const u of demo) {

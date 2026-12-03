@@ -6,7 +6,7 @@ const fresh = () => JSON.parse(JSON.stringify(SEED));
 const freshReports = () => JSON.parse(JSON.stringify(SEED_REPORTS));
 const freshTilsyn = () => JSON.parse(JSON.stringify(SEED_TILSYN));
 const readKey = (k, def) => { try { const r = localStorage.getItem(k); if (r) return JSON.parse(r); } catch (e) {} return def(); };
-function save() { if (store.mode === "local") try { localStorage.setItem(KEY, JSON.stringify(cases)); localStorage.setItem(KEY_R, JSON.stringify(reports)); localStorage.setItem(KEY_T, JSON.stringify(tilsyn)); } catch (e) {} }
+function save() { if (store.mode === "local") try { localStorage.setItem(KEY, JSON.stringify(cases)); localStorage.setItem(KEY_R, JSON.stringify(reports)); localStorage.setItem(KEY_T, JSON.stringify(tilsyn)); localStorage.setItem(KEY_F, JSON.stringify(fakturaer)); localStorage.setItem(KEY_S, JSON.stringify(stamdata)); } catch (e) {} }
 
 class ApiError extends Error {}
 async function api(method, url, body) {
@@ -48,7 +48,7 @@ const store = {
     if (this.mode === "server") cases = [];
   },
   snap: "",
-  async load() { if (this.mode === "server" && this.user) { const j = await api("GET", "api/cases"); this.snap = JSON.stringify([j.cases, j.reports]); cases = j.cases.map(initCase); reports = (j.reports || []).map(initReport); tilsyn = j.tilsyn || []; await tilsynStore.overlay().catch(() => {}); hideStale(); } },
+  async load() { if (this.mode === "server" && this.user) { const j = await api("GET", "api/cases"); this.snap = JSON.stringify([j.cases, j.reports]); cases = j.cases.map(initCase); reports = (j.reports || []).map(initReport); tilsyn = j.tilsyn || []; await tilsynStore.overlay().catch(() => {}); await finStore.load(); hideStale(); } },
   local(res) { if (res.error) throw new ApiError(res.error); save(); return res.case || res.report; },
   rep(id) { return id ? reports.find(r => r.id === id) : null; },
   // mode "save" keeps the case in progress at ITS, "submit" sends it to control
@@ -70,7 +70,7 @@ const store = {
   async decide(c, p) {
     await uploadFiles(p.files);
     p = { ...p, files: plainFiles(p.files) };
-    if (this.mode === "local") return this.local(decideCase(c, p));
+    if (this.mode === "local") { const r = this.local(decideCase(c, p)); if (p.action === "undo") { fakturaVedFortryd(fakturaer, r, finStore.who(), newFid); save(); } return r; }
     await api("POST", `api/cases/${encodeURIComponent(c.id)}/decision`, { ...p, rev: c.rev }); await this.load(); return cases.find(x => x.id === c.id);
   },
   async sheet(ids) {
@@ -145,7 +145,7 @@ const state = { tv: { view: "liste" }, touched: new Set(), rsel: null, rq: "", r
 const app = document.getElementById("app");
 
 function toast(msg) { const t = document.getElementById("toast"); t.textContent = msg; t.hidden = false; clearTimeout(toast.h); toast.h = setTimeout(() => t.hidden = true, 2800); }
-document.querySelectorAll("[data-role]").forEach(b => b.addEventListener("click", () => { state.role = b.dataset.role; render(); }));
+document.querySelectorAll("[data-role]").forEach(b => b.addEventListener("click", () => { state.role = b.dataset.role; state.fsel = null; state.fform = null; state.fins = null; render(); }));
 
 function render() {
   const srv = store.mode === "server";
@@ -155,10 +155,10 @@ function render() {
   if (srv) {
     state.role = store.user.role;
     if (store.user.role === "myn") state.myn = store.user.myndighed;
-    document.getElementById("username").textContent = `${store.user.name} · ${{ kontrol: "Bygherre", lev: "ITS Teknik", myn: store.user.myndighed }[store.user.role]}`;
+    document.getElementById("username").textContent = `${store.user.name} · ${{ kontrol: "Bygherre", lev: "ITS Teknik", myn: store.user.myndighed, okonomi: "Økonomi" }[store.user.role]}`;
   }
   document.querySelectorAll("[data-role]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.role === state.role)));
-  ({ kontrol: renderKontrol, lev: renderLev, myn: renderMyn })[state.role]();
+  ({ kontrol: renderKontrol, lev: renderLev, myn: renderMyn, okonomi: renderOkonomi })[state.role]();
 }
 // App navigation in the global header: items are [key, label, count, alert]
 function setNav(items, current, attr, onPick) {
@@ -407,10 +407,10 @@ function renderKontrol() {
   const sheet = cases.filter(sheetPending).length;
   const nyeAnm = reports.filter(r => !r.sag).length;
   const tilsynMangler = cases.filter(c => c.status === "afventer" && !tilsynFor(c).length).length;
-  setNav([["overblik", "Overblik"], ["sager", "Sager", pend], ["anm", "Fejlmeldinger", nyeAnm || null], ["tilsyn", "Tilsyn", tilsynMangler || null], ["regneark", "Regneark", sheet, sheet > 0], ["afregning", "Afregning"], ["anlaeg", "Anlæg"], ["komp", "Komponenter"], ["tilbud", "Tilbudsliste"], ...(store.mode === "server" ? [["log", "Revisionslog"]] : [])], state.tab, "tab", k => { if (k === "tilsyn" && state.tab === "tilsyn") { state.tv.view = "liste"; state.tv.d = null; } state.tab = k; if (k === "anlaeg") state.anlSel = null; if (k === "anm") state.rview = "liste"; render(); });
+  setNav([["overblik", "Overblik"], ["sager", "Sager", pend], ["anm", "Fejlmeldinger", nyeAnm || null], ["tilsyn", "Tilsyn", tilsynMangler || null], ["regneark", "Regneark", sheet, sheet > 0], ["fakturering", "Fakturering", fakturaer.reduce((t, f) => t + f.indsigelser.filter(i => !i.svar).length, 0) || null, true], ["anlaeg", "Anlæg"], ["komp", "Komponenter"], ["tilbud", "Tilbudsliste"], ...(store.mode === "server" ? [["log", "Revisionslog"]] : [])], state.tab, "tab", k => { if (k === "tilsyn" && state.tab === "tilsyn") { state.tv.view = "liste"; state.tv.d = null; } state.tab = k; state.fsel = null; state.fform = null; if (k === "anlaeg") state.anlSel = null; if (k === "anm") state.rview = "liste"; render(); });
   app.innerHTML = `<div id="tabbody"></div>`;
   const body = document.getElementById("tabbody");
-  ({ overblik: () => renderOverblik(body), sager: () => renderSager(body, enriched), anm: () => renderReports(body, "kontrol"), tilsyn: () => renderTilsyn(body), regneark: () => renderRegneark(body), afregning: () => renderAfregning(body, null), anlaeg: () => state.anlSel ? renderJunction(body, state.anlSel) : state.anlView === "eftersyn" ? renderEftersyn(body) : renderAnlaeg(body), komp: () => renderKomponenter(body), tilbud: () => renderTilbud(body), log: () => renderAudit(body) })[state.tab]();
+  ({ overblik: () => renderOverblik(body), sager: () => renderSager(body, enriched), anm: () => renderReports(body, "kontrol"), tilsyn: () => renderTilsyn(body), regneark: () => renderRegneark(body), fakturering: () => renderFakturering(body), anlaeg: () => state.anlSel ? renderJunction(body, state.anlSel) : state.anlView === "eftersyn" ? renderEftersyn(body) : renderAnlaeg(body), komp: () => renderKomponenter(body), tilbud: () => renderTilbud(body), log: () => renderAudit(body) })[state.tab]();
 }
 
 // ---------- OVERVIEW ----------
@@ -535,7 +535,7 @@ function caseFile(c, checks) {
   const nFejl = checks.filter(r => r.level === "fejl").length;
   const nAdv = checks.filter(r => r.level === "advarsel").length;
   const decision = open ? `
-        <div class="field"><label for="d-betaler">Hvem skal betale</label><select id="d-betaler">${BETALERE.map(b => `<option ${b === dec.betaler ? "selected" : ""}>${b}</option>`).join("")}</select><span class="hint">Forslag ud fra sagstypen. Kommer med i regnearket.</span></div>
+        <div class="field"><label for="d-betaler">Hvem skal betale</label><select id="d-betaler">${BETALERE.map(b => `<option ${b === dec.betaler ? "selected" : ""}>${b}</option>`).join("")}</select><span class="hint">Forslag ud fra sagstypen. Kommer med i regnearket. Faktureringen følger ikke feltet: alle godkendte sager undtagen garanti faktureres til krydsets vejmyndighed.</span></div>
         <div class="field"><label for="d-msg">Besked til leverandøren</label>
           <textarea id="d-msg" rows="3" placeholder="Fx: Send foto af det defekte modul og serienummer på det nye.">${esc(dec.msg)}</textarea>
           <span class="hint">Påkrævet når du sender retur eller afviser.</span></div>
@@ -550,7 +550,7 @@ function caseFile(c, checks) {
         <div class="verdict ${c.status}">
           ${c.status === "igang" ? "<b>Sagen er i gang hos ITS Teknik.</b> Den er ikke sendt til kontrol endnu. Du kan følge den, men ikke afgøre den." : c.status === "retur" ? "<b>Afventer ITS Teknik.</b> Sagen kommer tilbage i din kø, når de har rettet og genindsendt den." : `<b>${STATUS[c.status]}</b><br>Godkendt beløb ${kr(approved(c))}${c.betaler ? `<br>Betales af ${esc(c.betaler)}` : ""}`}
         </div>
-        ${c.status === "igang" ? "" : DONE.includes(c.status) ? `<p class="hint" style="margin:0">Du kan altid fortryde afgørelsen. Sagen åbner igen med dine valg på posterne, så du kan rette dem.</p>
+        ${c.status === "igang" ? "" : DONE.includes(c.status) ? `${fakInfo(c)}<p class="hint" style="margin:0">Du kan altid fortryde afgørelsen. Sagen åbner igen med dine valg på posterne, så du kan rette dem.</p>
           <button class="btn" id="d-undo">Fortryd afgørelsen og ret sagen</button>` : `<p class="hint" style="margin:0">ITS kan rette sagen, indtil de genindsender den. Fortryder du, låses sagen igen for ITS.</p><button class="btn" id="d-undo">Fortryd "send retur" og hent sagen tilbage</button>`}`;
   return `<div class="record">
     <section class="card full">${recHeader(c).replace('<div class="badges">', `<div class="badges">${tilsynChip(c)}`)}</section>
@@ -566,6 +566,7 @@ function caseFile(c, checks) {
 function bindDecision(c) {
   const box = document.getElementById("detail");
   bindRtabs(box); bindJumps(box); bindTilsynLinks(box);
+  box.querySelectorAll("[data-fakto]").forEach(b => b.addEventListener("click", () => { state.tab = "fakturering"; state.fsel = b.dataset.fakto; render(); window.scrollTo(0, 0); }));
   if (c.status !== "afventer") {
     document.getElementById("d-undo")?.addEventListener("click", async () => {
       const wasRetur = c.status === "retur", wasAfvist = c.status === "afvist";
@@ -1850,64 +1851,418 @@ function renderEftersyn(body) {
 }
 function bindAnlView(root) { root.querySelectorAll("[data-anlview]").forEach(b => b.addEventListener("click", () => { state.anlView = b.dataset.anlview; render(); })); }
 
-// ---------- SETTLEMENT PER ROAD AUTHORITY ----------
-// Approved cases marked "Betales af: Vejmyndighed", per authority, ready to be invoiced on. The Employer sees
-// every authority; a road authority sees only its own.
-function renderAfregning(body, egen) {
-  const st = state.afr ||= { fra: `${TODAY.slice(0, 4)}-01-01`, til: TODAY };
-  const kilde = egen ? cases.filter(c => c.pub || egenMyndighed(c.anlaeg, egen)).map(c => c.pub ? c : publicCase(c)) : cases;
-  const alle = afregning(kilde).filter(x => !egen || x.myndighed === egen), rows = alle.filter(x => x.dato >= st.fra && x.dato <= st.til);
-  const pr = MYNDIGHEDER.filter(m => m !== HL_MYN && (!egen || m === egen)).map(m => ({ m, list: rows.filter(x => x.myndighed === m) })).filter(x => !egen ? x.list.length : true);
-  const sum = l => l.reduce((t, x) => t + x.beloeb, 0);
-  const months = Array.from({ length: 12 }, (_, i) => addMonths(TODAY.slice(0, 8) + "01", i - 11).slice(0, 7));
-  const forrige = addMonths(TODAY.slice(0, 8) + "01", -1), slutForrige = addMonths(TODAY.slice(0, 8) + "01", 0);
-  const sidsteDag = new Date(Date.UTC(+slutForrige.slice(0, 4), +slutForrige.slice(5, 7) - 1, 0)).toISOString().slice(0, 10);
-  const hlNote = egen === HL_MYN ? `<div class="note">Hovedstadens Letbane betaler som bygherre. Sager med "Betales af: Vejmyndighed" faktureres videre til krydsets egen vejmyndighed, så de står ikke her.</div>` : "";
-  body.innerHTML = `
-    <section class="card page-h">${ico("sheet", true)}<div><div class="obj">Afregning</div><h1>${egen ? `Afregning for ${esc(egen)}` : "Afregning pr. vejmyndighed"}</h1><div class="hint">Godkendte sager, hvor ${egen ? "I betaler" : "vejmyndigheden betaler"} ("Betales af: Vejmyndighed"), efter godkendelsesdato. Beløb ekskl. moms.</div></div></section>
-    ${hlNote}
-    <section class="card" style="margin-bottom:12px"><div class="card-b"><div class="fgrid">
-      <div class="field"><label for="af-fra">Fra</label>${d24("af-fra", st.fra)}</div>
-      <div class="field"><label for="af-til">Til</label>${d24("af-til", st.til)}</div>
-      <div class="field"><span class="lbl">Hurtigvalg</span><div class="row"><button class="btn small" data-afp="${forrige}|${sidsteDag}">Sidste måned</button><button class="btn small" data-afp="${TODAY.slice(0, 4)}-01-01|${TODAY}">I år</button><button class="btn small" data-afp="${+TODAY.slice(0, 4) - 1}-01-01|${+TODAY.slice(0, 4) - 1}-12-31">Sidste år</button></div></div>
-    </div><div class="row" style="margin-top:10px"><button class="btn primary" id="af-vis">Vis perioden</button><button class="btn" id="af-xlsx" ${rows.length ? "" : "disabled"}>Hent som Excel</button><span class="hint">${dk(st.fra)} – ${dk(st.til)} · ${rows.length} ${rows.length === 1 ? "sag" : "sager"} · <b>${kr(sum(rows))}</b></span></div></div></section>
-    ${egen ? "" : `<div class="cols2" style="margin-bottom:12px">
-      <section class="card"><div class="card-h">${ico("sheet")}<h2>Pr. vejmyndighed</h2><span class="meta">${dk(st.fra)} – ${dk(st.til)}</span></div>
-        <div class="tbl-wrap"><table><thead><tr><th>Vejmyndighed</th><th class="r">Sager</th><th class="r">Beløb ekskl. moms</th></tr></thead>
-        <tbody>${pr.map(x => `<tr><td>${esc(x.m)}</td><td class="r num">${x.list.length}</td><td class="r num">${kr(sum(x.list))}</td></tr>`).join("") || `<tr><td colspan="3" class="empty">Ingen sager i perioden.</td></tr>`}
-        ${pr.length ? `<tr><td><b>I alt</b></td><td class="r num"><b>${rows.length}</b></td><td class="r num"><b>${kr(sum(rows))}</b></td></tr>` : ""}</tbody></table></div></section>
-      <section class="card"><div class="card-h">${ico("check")}<h2>Til viderefakturering pr. måned</h2><span class="meta">Seneste 12 måneder, kr ekskl. moms</span></div>
-        ${stackChart(months, [{ navn: "Viderefaktureres", vals: months.map(m => sum(alle.filter(x => x.dato.slice(0, 7) === m))) }], kort, "kr")}</section></div>`}
-    <section class="card"><div class="card-h">${ico("case")}<h2>Sager</h2></div>
-      <div class="tbl-wrap"><table><thead><tr>${egen ? "" : "<th>Vejmyndighed</th>"}<th>Sag</th><th>Kryds</th><th>Type</th><th>Fejl registreret</th><th>Godkendt</th><th class="r">Beløb ekskl. moms</th></tr></thead>
-      <tbody>${rows.map(x => `<tr>${egen ? "" : `<td>${esc(x.myndighed)}</td>`}<td>${egen ? esc(x.c.sagsnr) : `<button class="btn link" data-goto="${esc(x.c.id)}" style="padding:0">${esc(x.c.sagsnr)}</button>`}</td><td><b>${esc(x.c.anlaeg)}</b> ${esc(ANL[x.c.anlaeg]?.navn || "")}</td>
-        <td><span class="tag ${tyClass(x.c.type)}">${x.c.type}</span></td><td class="num">${dk(x.c.dato)}</td><td class="num">${dk(x.dato)}</td><td class="r num">${kr(x.beloeb)}</td></tr>`).join("") || `<tr><td colspan="7" class="empty">Ingen sager i perioden.</td></tr>`}</tbody></table></div></section>`;
-  const vis = () => { const fra = parseDk(document.getElementById("af-fra").value), til = parseDk(document.getElementById("af-til").value);
-    if (!fra || !til || fra > til) return toast("Skriv en gyldig periode (dd.mm.åååå)."); st.fra = fra; st.til = til; renderAfregning(body, egen); };
-  document.getElementById("af-vis").addEventListener("click", vis);
-  body.querySelectorAll("[data-afp]").forEach(b => b.addEventListener("click", () => { [st.fra, st.til] = b.dataset.afp.split("|"); renderAfregning(body, egen); }));
-  document.getElementById("af-xlsx").addEventListener("click", async e => {
-    e.target.disabled = true; e.target.textContent = "Laver filen …";
-    try { await afregningExcel(rows, egen, st); } catch (x) { toast(x.message || "Filen kunne ikke laves."); }
-    finally { e.target.disabled = false; e.target.textContent = "Hent som Excel"; }
+// ---------- INVOICING TO THE ROAD AUTHORITIES ----------
+// Approved cases (except warranty) are invoiced monthly in arrears to the junction's own road authority. On the 1st the
+// portal makes a draft per authority. HL's finance team (role "Økonomi") checks it, sends the e-invoice from the finance
+// system, enters its number here and registers payments and reminders. Road authorities see their own sent invoices,
+// key figures and can object to a single case. The Employer follows along and can answer objections.
+const KEY_F = "signalservice-fakturaer-v1", KEY_S = "signalservice-stamdata-v1";
+let fakturaer = [], stamdata = {}, ventende = [];
+const newFid = () => "f" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+// local prototype: the monthly run happens when the page is drawn
+function finLocal() {
+  if (store.mode !== "local") return;
+  if (danKladder(fakturaer, cases, TODAY, newFid).length) save();
+  ventende = ikkeFaktureret(fakturaer, cases);
+}
+const finStore = {
+  who() {
+    if (store.user) return `${store.user.name} (${{ okonomi: "Økonomi", kontrol: "Bygherre" }[store.user.role] || store.user.myndighed})`;
+    return { okonomi: "HL Økonomi", kontrol: "Bygherre", myn: state.myn }[state.role];
+  },
+  async load() {
+    if (store.mode !== "server" || !store.user || store.user.role === "lev") return;
+    const j = await api("GET", "api/okonomi");
+    fakturaer = j.fakturaer || []; stamdata = j.stamdata || {}; ventende = j.ventende || [];
+  },
+  async act(f, action, d) {
+    if (store.mode === "server") {
+      await api("POST", `api/fakturaer/${encodeURIComponent(f.id)}/${action}`, { ...d, rev: f.rev });
+      await this.load(); return fakturaer.find(x => x.id === f.id);
+    }
+    const who = this.who();
+    const e = action === "send" ? sendFaktura(f, d, who, stamdata[f.myndighed] || null, f.kreditFor ? fakturaer.find(x => x.nr === f.kreditFor) : null)
+      : action === "betaling" ? registrerBetaling(f, d, who) : action === "rykker" ? registrerRykker(f, d, who) : action === "indsigelse" ? indsigelse(f, d, who)
+      : svarIndsigelse(fakturaer, f, d, who, cases, newFid).error;
+    if (e) throw new ApiError(e);
+    save(); return f;
+  },
+  async stam(m, d) {
+    if (store.mode === "server") { await api("POST", "api/stamdata", { ...d, myndighed: m }); await this.load(); return; }
+    const r = normStam(d);
+    if (r.error) throw new ApiError(r.error);
+    stamdata[m] = { ...r.stam, opdateret: nowStamp(), af: this.who() }; save();
+  },
+};
+// what the current role may see
+function mineFakturaer() {
+  if (state.role === "myn") return fakturaer.filter(f => f.myndighed === state.myn && f.status !== "kladde");
+  return state.role === "lev" ? [] : fakturaer;
+}
+const FAK_PILL = { kladde: "tmangler", sendt: "", delvis: "cd-warn", forfalden: "late", betalt: "gar-on", krediteret: "gar-on", afregnet: "gar-on" };
+const fakPill = f => { const s = fakturaStatus(f, TODAY), d = forfaldenDage(f, TODAY); return `<span class="pill ${FAK_PILL[s]}">${s === "forfalden" ? `Forfalden ${d} ${d === 1 ? "dag" : "dage"}` : FAKTURA_STATUS[s]}</span>`; };
+const fakArt = f => f.type === "kredit" ? "Kreditnota" : "Faktura";
+const fakPeriode = f => f.type === "kredit" ? `Kredit for ${f.kreditFor}` : maanedNavn(f.maaned);
+const krInput = n => n.toLocaleString("da-DK", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+// "1.234,56", "1234,56" and "1234.56" are all read as 1234.56
+const parseKr = v => { const s = String(v ?? "").replace(/\s|kr\.?/gi, ""); if (!s) return NaN; if (s.includes(",")) return Number(s.replace(/\./g, "").replace(",", ".")); return /^\d+\.\d{1,2}$/.test(s) ? Number(s) : Number(s.replace(/\./g, "")); };
+const fakSort = (a, b) => (b.sendt?.dato || b.dannet).localeCompare(a.sendt?.dato || a.dannet) || b.nr.localeCompare(a.nr);
+const naesteKoersel = () => dk(addMonths(TODAY.slice(0, 8) + "01", 1));
+const harEan = m => !!stamdata[m]?.ean;
+
+function fakTable(list, opts = {}) {
+  const myn = !opts.egen;
+  return `<div class="tbl-wrap"><table><thead><tr><th>Nr.</th>${myn ? "<th>Vejmyndighed</th>" : ""}<th>Periode</th><th>Nr. i økonomisystemet</th><th>Fakturadato</th><th>Forfald</th><th class="r">Beløb inkl. moms</th><th class="r">Mangler at betale</th><th>Status</th></tr></thead>
+    <tbody>${list.map(f => { const t = fakturaTotal(f), k = f.type === "kredit";
+      return `<tr class="clickrow" data-fak="${esc(f.id)}" tabindex="0"><td style="white-space:nowrap"><button class="btn link" style="padding:0" data-fak="${esc(f.id)}">${esc(f.nr)}</button>${k ? ` <small class="hint">kreditnota</small>` : ""}</td>${myn ? `<td>${esc(f.myndighed)}</td>` : ""}
+        <td>${esc(fakPeriode(f))}</td><td>${esc(f.sendt?.fakturanr || "–")}</td><td class="num">${f.sendt ? dk(f.sendt.dato) : "–"}</td><td class="num">${f.forfald && !k ? dk(f.forfald) : "–"}</td>
+        <td class="r num">${k ? "−" : ""}${kr(t.inkl)}</td><td class="r num">${f.status === "kladde" || k ? "–" : kr(t.rest)}</td><td>${fakPill(f)}</td></tr>`; }).join("") || `<tr><td colspan="${myn ? 9 : 8}" class="empty">${opts.tom || "Ingen fakturaer."}</td></tr>`}</tbody></table></div>`;
+}
+function bindFak(root, rerender) {
+  root.querySelectorAll("[data-fak]").forEach(el => {
+    const go = e => { e.stopPropagation(); state.fsel = el.dataset.fak; state.fform = null; rerender(); window.scrollTo(0, 0); };
+    el.addEventListener("click", go);
+    if (el.tagName === "TR") el.addEventListener("keydown", e => { if (e.key === "Enter") go(e); });
   });
+}
+const finTiles = (n, ekstra = "") => `<div class="tiles fin">
+  <div class="tile"><span class="tl">Betalt i år</span><span class="tv num">${kr(n.betaltIAar)}</span><span class="ts">Indbetalt ${TODAY.slice(0, 4)} indtil nu</span></div>
+  <div class="tile"><span class="tl">Betalt sidste år</span><span class="tv num">${kr(n.betaltSidsteAar)}</span><span class="ts">Hele ${+TODAY.slice(0, 4) - 1}</span></div>
+  <div class="tile"><span class="tl">Venter på betaling</span><span class="tv num">${kr(n.venter)}</span><span class="ts">${n.venterAntal} ${n.venterAntal === 1 ? "faktura" : "fakturaer"}, ikke forfaldne</span></div>
+  <div class="tile"${n.forfaldent ? ' style="border-color:var(--error)"' : ""}><span class="tl">Forfaldent</span><span class="tv num"${n.forfaldent ? ' style="color:var(--error)"' : ""}>${kr(n.forfaldent)}</span><span class="ts">${n.forfaldentAntal} ${n.forfaldentAntal === 1 ? "faktura" : "fakturaer"} over betalingsfristen</span></div>
+  ${n.naeste ? `<button class="tile" data-fak="${esc(n.naeste.id)}"><span class="tl">Næste forfald</span><span class="tv num">${dk(n.naeste.dato)}</span><span class="ts">${kr(n.naeste.beloeb)} · ${esc(n.naeste.nr)}</span></button>`
+    : `<div class="tile"><span class="tl">Næste forfald</span><span class="tv num">–</span><span class="ts">Intet udestående</span></div>`}${ekstra}</div>`;
+// 12 months by invoice date: what is paid and what is not (credited amounts left out)
+function finChart(list) {
+  const months = Array.from({ length: 12 }, (_, i) => addMonths(TODAY.slice(0, 8) + "01", i - 11).slice(0, 7));
+  const fk = list.filter(f => f.type === "faktura" && f.sendt);
+  const v = (m, fn) => fk.filter(f => f.sendt.dato.slice(0, 7) === m).reduce((t, f) => t + fn(fakturaTotal(f)), 0);
+  const series = [{ navn: "Betalt", vals: months.map(m => v(m, t => t.betalt)) }, { navn: "Ikke betalt", vals: months.map(m => v(m, t => t.rest)) }];
+  if (!series.some(x => x.vals.some(Boolean))) return `<div class="empty">Ingen fakturaer med betalt eller udestående beløb de seneste 12 måneder.</div>`;
+  return stackChart(months, series, kort, "kr");
+}
+
+// ---------- one invoice ----------
+function renderFaktura(body, f, back) {
+  const role = state.role, t = fakturaTotal(f), k = f.type === "kredit", sendt = f.status !== "kladde", form = state.fform || {};
+  const okon = role === "okonomi", kan = role === "okonomi" || role === "kontrol";
+  const stam = sendt && f.stamdata ? f.stamdata : stamdata[f.myndighed];
+  const caseOf = id => role === "kontrol" ? cases.find(c => c.id === id) : null;
+  const indOf = sag => f.indsigelser.filter(i => i.sag === sag).pop();
+  const indTag = i => !i ? "" : !i.svar ? `<span class="pill cd-warn">Indsigelse åben</span>` : i.svar.udfald === "krediteres" ? `<span class="pill gar-on">Krediteret</span>` : `<span class="pill">Fastholdt</span>`;
+  const kanInd = role === "myn" && !k && sendt;
+  const st = fakturaStatus(f, TODAY);
+  const kredit = fakturaer.filter(x => x.kreditFor === f.nr);
+  const lines = `<div class="tbl-wrap"><table><thead><tr><th>Sag</th><th>Kryds</th><th>Type</th><th>Fejl registreret</th><th>Godkendt</th><th>Arbejde</th><th class="r">Beløb ekskl. moms</th>${kanInd || f.indsigelser.length ? "<th class=\"noprint\"></th>" : ""}</tr></thead>
+    <tbody>${f.linjer.map(l => { const c = caseOf(l.sag), i = indOf(l.sag);
+      return `<tr><td>${c ? `<button class="btn link" style="padding:0" data-goto="${esc(c.id)}">${esc(l.sagsnr)}</button>` : esc(l.sagsnr)}</td><td><b>${esc(l.anlaeg)}</b> ${esc(ANL[l.anlaeg]?.navn || "")}</td>
+        <td><span class="tag ${tyClass(l.type)}">${esc(l.type)}</span></td><td class="num">${dk(l.dato)}</td><td class="num">${dk(l.godkendt)}</td><td>${esc(l.arbejde || "")}</td><td class="r num">${k ? "−" : ""}${kr(l.beloeb)}</td>
+        ${kanInd || f.indsigelser.length ? `<td class="noprint">${indTag(i)}${kanInd && (!i || i.svar) && state.fins !== l.sag ? ` <button class="btn small" data-ind="${esc(l.sag)}">Gør indsigelse</button>` : ""}</td>` : ""}</tr>`; }).join("")}</tbody>
+    <tfoot>
+      <tr><td colspan="6">Beløb ekskl. moms</td><td class="r num">${kr(t.ekskl)}</td>${kanInd || f.indsigelser.length ? "<td class=\"noprint\"></td>" : ""}</tr>
+      <tr><td colspan="6">Moms ${Math.round((f.momsSats || 0) * 100)} %</td><td class="r num">${kr(t.moms)}</td>${kanInd || f.indsigelser.length ? "<td class=\"noprint\"></td>" : ""}</tr>
+      <tr class="sum"><td colspan="6"><b>${k ? "Krediteres i alt" : "I alt inkl. moms"}</b></td><td class="r num"><b>${k ? "−" : ""}${kr(t.inkl)}</b></td>${kanInd || f.indsigelser.length ? "<td class=\"noprint\"></td>" : ""}</tr>
+      ${sendt && !k ? `${t.betalt ? `<tr><td colspan="6">Betalt</td><td class="r num">−${kr(t.betalt)}</td>${kanInd || f.indsigelser.length ? "<td class=\"noprint\"></td>" : ""}</tr>` : ""}
+        ${t.krediteret ? `<tr><td colspan="6">Modregnet kreditnota</td><td class="r num">−${kr(t.krediteret)}</td>${kanInd || f.indsigelser.length ? "<td class=\"noprint\"></td>" : ""}</tr>` : ""}
+        <tr class="sum"><td colspan="6"><b>Mangler at betale</b></td><td class="r num"><b>${kr(t.rest)}</b></td>${kanInd || f.indsigelser.length ? "<td class=\"noprint\"></td>" : ""}</tr>` : ""}
+    </tfoot></table></div>
+    ${state.fins ? `<form class="card-b decide noprint" id="fi-form"><div class="field"><label for="fi-txt">Indsigelse mod ${esc(f.linjer.find(l => l.sag === state.fins)?.sagsnr || "")}</label>
+      <textarea id="fi-txt" rows="3" placeholder="Fx: Krydset er ikke vores, eller skaden er forvoldt af en tredjepart.">${esc(form.tekst || "")}</textarea>
+      <span class="hint">Indsigelsen gælder kun denne sag. Resten af fakturaen skal betales som normalt. Økonomi eller Bygherren svarer her på siden.</span></div>
+      <div class="err" id="fi-err" ${form.err ? "" : "hidden"}>${esc(form.err || "")}</div>
+      <div class="row"><button class="btn primary" type="submit">Send indsigelsen</button><button class="btn link" type="button" id="fi-cancel">Fortryd</button></div></form>` : ""}`;
+
+  // what finance can do now
+  const err = `<div class="err" id="fa-err" ${form.err && !state.fins ? "" : "hidden"}>${esc(state.fins ? "" : form.err || "")}</div>`;
+  let handling = "";
+  if (okon && !sendt) handling = `<form class="card-b decide" id="fa-send">
+      <p class="hint" style="margin:0">Tjek sagerne og beløbene. Opret ${k ? "kreditnotaen" : "fakturaen"} i økonomisystemet med de samme linjer, send den som e-faktura, og skriv nummeret her. Først da kan ${esc(f.myndighed)} se den.</p>
+      ${harEan(f.myndighed) ? `<div class="hint">EAN ${esc(stamdata[f.myndighed].ean)}${stamdata[f.myndighed].reference ? ` · Ref. ${esc(stamdata[f.myndighed].reference)}` : ""}</div>` : `<div class="note warn-note" style="margin:0"><b>${esc(f.myndighed)} mangler EAN-nummer.</b> Uden EAN kan e-fakturaen ikke sendes via NemHandel. <button class="btn small" type="button" id="fa-stam">Udfyld stamdata</button></div>
+        <label class="checkrow"><input type="checkbox" id="fa-uden" ${form.uden ? "checked" : ""}> ${k ? "Kreditnotaen" : "Fakturaen"} er sendt på anden måde (fx som pdf)</label>`}
+      <div class="field"><label for="fa-nr">Nummer i økonomisystemet</label><input type="text" id="fa-nr" maxlength="40" value="${esc(form.nr || "")}" autocomplete="off"></div>
+      <div class="field"><label for="fa-dato">${k ? "Kreditnotadato" : "Fakturadato"}</label>${d24("fa-dato", form.dato || TODAY)}${k ? "" : `<span class="hint">Forfald: netto ${FAKTURA.betalingsfrist} dage fra fakturadatoen.</span>`}</div>
+      ${err}<button class="btn go" type="submit">Marker som sendt</button></form>`;
+  else if (okon && !k && t.rest > 0) handling = `<form class="card-b decide" id="fa-bet">
+      <div class="field"><label for="fa-bdato">Betalingsdato</label>${d24("fa-bdato", form.bdato || TODAY)}</div>
+      <div class="field"><label for="fa-beloeb">Beløb</label><input type="text" id="fa-beloeb" inputmode="decimal" value="${esc(form.beloeb ?? krInput(t.rest))}" autocomplete="off"><span class="hint">Mangler: ${kr(t.rest)}. Delbetalinger kan registreres hver for sig.</span></div>
+      ${err}<button class="btn go" type="submit">Registrér betaling</button></form>
+      ${st === "forfalden" ? `<form class="card-b decide" id="fa-ryk" style="border-top:1px solid var(--line)">
+        <div class="field"><label for="fa-rdato">Rykker sendt den</label>${d24("fa-rdato", form.rdato || TODAY)}</div>
+        <div class="field"><label for="fa-rnote">Note (valgfri)</label><input type="text" id="fa-rnote" maxlength="500" value="${esc(form.rnote || "")}" placeholder="Fx: Rykker 1 sendt fra økonomisystemet"></div>
+        <button class="btn" type="submit">Registrér rykker</button><span class="hint">Rykkeren sendes fra økonomisystemet. Her noteres kun, at den er sendt.</span></form>` : ""}`;
+  const status = `<section class="card"><div class="card-h">${ico("decision")}<h2>Status</h2>${fakPill(f)}</div><div class="card-b">
+      <dl class="fields" style="grid-template-columns:minmax(0,1fr)">
+        ${sendt ? `<div><dt>Nummer i økonomisystemet</dt><dd>${esc(f.sendt.fakturanr)}</dd></div><div><dt>${k ? "Kreditnotadato" : "Fakturadato"}</dt><dd>${dk(f.sendt.dato)}</dd></div>
+          ${k ? `<div><dt>Afregning</dt><dd>${esc(f.afregning || "")}</dd></div>` : `<div><dt>Forfald</dt><dd>${dk(f.forfald)} <small class="hint">(netto ${FAKTURA.betalingsfrist} dage)</small></dd></div>`}`
+          : `<div><dt>Dannet</dt><dd>${dkStamp(f.dannet)}</dd></div><div><dt>Synlig for myndigheden</dt><dd>Nej, først når den er markeret som sendt</dd></div>`}
+        ${kredit.length ? `<div><dt>Kreditnotaer</dt><dd>${kredit.map(x => `<button class="btn link" style="padding:0" data-fak="${esc(x.id)}">${esc(x.nr)}</button> ${x.status === "kladde" ? "(kladde)" : ""}`).join(", ")}</dd></div>` : ""}
+        ${f.kreditFor ? `<div><dt>Krediterer</dt><dd>${(o => o ? `<button class="btn link" style="padding:0" data-fak="${esc(o.id)}">${esc(o.nr)}</button>` : esc(f.kreditFor))(fakturaer.find(x => x.nr === f.kreditFor))}</dd></div>` : ""}
+      </dl></div>${handling ? `<div class="noprint" style="border-top:1px solid var(--line)">${handling}</div>` : ""}</section>`;
+  const stamCard = `<section class="card"><div class="card-h">${ico("pin")}<h2>Faktureres til</h2>${sendt ? `<span class="meta">Som ved afsendelsen</span>` : ""}</div><div class="card-b">
+      <dl class="fields" style="grid-template-columns:minmax(0,1fr)"><div><dt>Vejmyndighed</dt><dd><b>${esc(f.myndighed)}</b></dd></div>
+        <div><dt>EAN-nummer</dt><dd>${stam?.ean ? esc(stam.ean) : `<span class="pill late">Mangler</span>`}</dd></div>
+        ${stam?.cvr ? `<div><dt>CVR</dt><dd>${esc(stam.cvr)}</dd></div>` : ""}${stam?.reference ? `<div><dt>Reference</dt><dd>${esc(stam.reference)}</dd></div>` : ""}
+        ${stam?.kontakt ? `<div><dt>Kontaktperson</dt><dd>${esc(stam.kontakt)}${stam.email ? `<br><small>${esc(stam.email)}</small>` : ""}</dd></div>` : ""}</dl></div></section>`;
+  const betalinger = f.betalinger.length || f.rykkere.length ? `<section class="card"><div class="card-h">${ico("check")}<h2>Betalinger og rykkere</h2></div><div class="tbl-wrap"><table><thead><tr><th>Dato</th><th>Hvad</th><th class="r">Beløb</th></tr></thead><tbody>
+      ${[...f.betalinger.map(b => ({ dato: b.dato, hvad: b.kredit ? `Modregnet kreditnota ${esc(b.kredit)}` : "Betaling", beloeb: kr(b.beloeb) })), ...f.rykkere.map((r, i) => ({ dato: r.dato, hvad: `Rykker ${i + 1}${r.note ? `<br><small class="hint">${esc(r.note)}</small>` : ""}`, beloeb: "" }))]
+        .sort((a, b) => a.dato.localeCompare(b.dato)).map(x => `<tr><td class="num">${dk(x.dato)}</td><td>${x.hvad}</td><td class="r num">${x.beloeb}</td></tr>`).join("")}</tbody></table></div></section>` : "";
+  const ind = f.indsigelser.length ? `<section class="card"><div class="card-h">${ico("form")}<h2>Indsigelser</h2><span class="meta">${f.indsigelser.filter(i => !i.svar).length} åbne</span></div><div class="card-b" style="display:grid;gap:12px">
+      ${f.indsigelser.map((i, n) => `<div class="ind${i.svar ? "" : " aaben"}"><div><b>${esc(i.sagsnr)}</b> · ${esc(i.af)} · ${dkStamp(i.tid)} ${indTag(i)}</div><p>${esc(i.tekst)}</p>
+        ${i.svar ? `<div class="svar"><b>Svar: ${i.svar.udfald === "krediteres" ? "Sagen krediteres" : "Fakturaen fastholdes"}</b> · ${esc(i.svar.af)} · ${dkStamp(i.svar.tid)}<p>${esc(i.svar.tekst)}</p></div>`
+          : kan ? `<form class="decide noprint" data-svar="${esc(i.sag)}"><div class="field"><span class="lbl">Svar</span><div class="row">
+              <label class="checkrow"><input type="radio" name="sv-${n}" value="fastholdt"> Fakturaen fastholdes</label><label class="checkrow"><input type="radio" name="sv-${n}" value="krediteres"> Sagen krediteres</label></div></div>
+            <div class="field"><label for="sv-t-${n}">Begrundelse til myndigheden</label><textarea id="sv-t-${n}" rows="2"></textarea><span class="hint">Krediteres sagen, dannes der en kreditnotakladde til økonomi.</span></div>
+            <button class="btn primary" type="submit">Send svar</button></form>` : `<div class="hint">Afventer svar fra Hovedstadens Letbane.</div>`}</div>`).join("")}</div></section>` : "";
+  const hist = `<section class="card noprint"><div class="card-h">${ico("form")}<h2>Historik</h2></div><ul class="timeline">${f.historik.slice().reverse().map(e => `<li class="bygherre"><span class="dot" aria-hidden="true">${e.af === "System" ? "⚙" : "HL"}</span><div><div class="meta"><b>${esc(e.af)}</b> · ${dkStamp(e.tid)}</div><p>${esc(e.tekst)}</p></div></li>`).join("")}</ul></section>`;
+
+  body.innerHTML = `<section class="card page-h">${ico("sheet", true)}<div style="flex:1;min-width:260px"><div class="obj">${fakArt(f)}${sendt ? "" : " · kladde"}</div><h1>${esc(f.nr)} · ${esc(f.myndighed)}</h1><div class="hint">${esc(fakPeriode(f))} · ${f.linjer.length} ${f.linjer.length === 1 ? "sag" : "sager"} · ${k ? "−" : ""}${kr(t.inkl)} inkl. moms</div></div>
+      <div class="act noprint"><button class="btn" id="fa-back">← ${esc(back)}</button><button class="btn" id="fa-print">Udskriv / gem som PDF</button><button class="btn" id="fa-xlsx">Hent som Excel</button></div></section>
+    <div class="print-only">Fakturagrundlag fra Signalservice, Hovedstadens Letbane. ${sendt ? `Den gældende ${k ? "kreditnota" : "faktura"} er sendt fra Hovedstadens Letbanes økonomisystem med nr. ${esc(f.sendt.fakturanr)}.` : "Kladde, ikke sendt."} Udskrevet ${dk(TODAY)}.</div>
+    ${!sendt ? `<div class="note">Kladden er dannet automatisk med ${f.type === "kredit" ? "beløbet, der skal krediteres" : `de sager, Bygherren godkendte i ${maanedNavn(f.maaned)}`}. Garantisager faktureres ikke. Myndigheden kan ikke se kladden.</div>` : ""}
+    <div class="record">
+      <div class="rec-main"><section class="card"><div class="card-h">${ico("case")}<h2>Sager</h2><span class="meta">Beløb i kr og øre</span></div>${lines}</section>${ind}${hist}</div>
+      <aside class="rec-side">${status}${stamCard}${betalinger}</aside>
+    </div>`;
+
+  const again = () => { renderFaktura(body, f, back); };
+  const keep = patch => { state.fform = { ...state.fform, ...patch }; };
+  const fail = (x, patch = {}) => { keep({ ...patch, err: x.message }); const cur = fakturaer.find(y => y.id === f.id); if (cur) f = cur; again(); };
+  const ok = (msg, nf) => { state.fform = null; state.fins = null; if (nf) f = nf; toast(msg); render(); };
+  document.getElementById("fa-back").addEventListener("click", () => { state.fsel = null; state.fform = null; state.fins = null; render(); });
+  document.getElementById("fa-print").addEventListener("click", () => window.print());
+  document.getElementById("fa-xlsx").addEventListener("click", e => fakExcelKnap(e.target, [f], `${fakArt(f)} ${f.nr}`, `${fakArt(f)}_${f.nr}`));
+  document.getElementById("fa-stam")?.addEventListener("click", () => { state.otab = "myndigheder"; state.stamSel = f.myndighed; state.fsel = null; render(); });
+  document.getElementById("fa-uden")?.addEventListener("change", e => keep({ uden: e.target.checked }));
+  document.getElementById("fa-send")?.addEventListener("submit", async e => {
+    e.preventDefault();
+    const nr = document.getElementById("fa-nr").value.trim(), dato = parseDk(document.getElementById("fa-dato").value), uden = document.getElementById("fa-uden")?.checked;
+    if (!harEan(f.myndighed) && !uden) return fail(new Error("Udfyld EAN-nummeret under Myndigheder, eller sæt flueben ved, at den er sendt på anden måde."), { nr, dato });
+    try { ok(`${fakArt(f)} ${f.nr} er markeret som sendt. ${f.myndighed} kan nu se den.`, await finStore.act(f, "send", { fakturanr: nr, dato })); } catch (x) { fail(x, { nr, dato }); }
+  });
+  document.getElementById("fa-bet")?.addEventListener("submit", async e => {
+    e.preventDefault();
+    const bdato = parseDk(document.getElementById("fa-bdato").value), raw = document.getElementById("fa-beloeb").value, beloeb = parseKr(raw);
+    if (!Number.isFinite(beloeb)) return fail(new Error("Skriv beløbet som fx 1.234,56."), { bdato, beloeb: raw });
+    try { ok(`Betaling på ${kr(beloeb)} er registreret på ${f.nr}.`, await finStore.act(f, "betaling", { dato: bdato, beloeb })); } catch (x) { fail(x, { bdato, beloeb: raw }); }
+  });
+  document.getElementById("fa-ryk")?.addEventListener("submit", async e => {
+    e.preventDefault();
+    const rdato = parseDk(document.getElementById("fa-rdato").value), rnote = document.getElementById("fa-rnote").value;
+    try { ok(`Rykkeren er registreret på ${f.nr}.`, await finStore.act(f, "rykker", { dato: rdato, note: rnote })); } catch (x) { fail(x, { rdato, rnote }); }
+  });
+  body.querySelectorAll("[data-ind]").forEach(b => b.addEventListener("click", () => { state.fins = b.dataset.ind; state.fform = null; again(); document.getElementById("fi-txt")?.focus(); }));
+  document.getElementById("fi-cancel")?.addEventListener("click", () => { state.fins = null; state.fform = null; again(); });
+  document.getElementById("fi-form")?.addEventListener("submit", async e => {
+    e.preventDefault();
+    const tekst = document.getElementById("fi-txt").value;
+    try { ok("Indsigelsen er sendt til Hovedstadens Letbane.", await finStore.act(f, "indsigelse", { sag: state.fins, tekst })); }
+    catch (x) { keep({ tekst, err: x.message }); again(); }
+  });
+  body.querySelectorAll("[data-svar]").forEach(fm => fm.addEventListener("submit", async e => {
+    e.preventDefault();
+    const udfald = fm.querySelector("input[type=radio]:checked")?.value, tekst = fm.querySelector("textarea").value;
+    try { ok(udfald === "krediteres" ? "Svaret er sendt. Der er dannet en kreditnotakladde til økonomi." : "Svaret er sendt.", await finStore.act(f, "svar", { sag: fm.dataset.svar, udfald, tekst })); }
+    catch (x) { toast(x.message); }
+  }));
+  bindFak(body, () => render());
   bindJumps(body);
 }
-async function afregningExcel(rows, egen, st) {
+
+// ---------- Excel ----------
+async function fakExcelKnap(btn, list, titel, filnavn) {
+  const txt = btn.textContent; btn.disabled = true; btn.textContent = "Laver filen …";
+  try { await fakExcel(list, titel, filnavn); } catch (x) { toast(x.message || "Filen kunne ikke laves."); }
+  finally { btn.disabled = false; btn.textContent = txt; }
+}
+async function fakExcel(list, titel, filnavn) {
   await loadScript("vendor/exceljs.min.js");
   const wb = new ExcelJS.Workbook(); wb.creator = "Signalservice"; wb.created = new Date();
-  const under = `Godkendt ${dk(st.fra)} - ${dk(st.til)} · Betales af vejmyndigheden · Beløb ekskl. moms · Udtrukket ${dk(TODAY)}`, KR = '#,##0.00 "kr"';
-  const ms = [...new Set(rows.map(x => x.myndighed))].sort((a, b) => a.localeCompare(b, "da"));
-  const ov = ark(wb, "Oversigt", egen ? `Afregning for ${egen}` : "Afregning pr. vejmyndighed", under, [{ t: "Vejmyndighed", w: 30 }, { t: "Sager", w: 10, c: 1 }, { t: "Beløb ekskl. moms", w: 20, f: KR }]);
-  ms.forEach(m => { const l = rows.filter(x => x.myndighed === m); ov.rk([m, l.length, l.reduce((t, x) => t + x.beloeb, 0)]); });
-  const tot = ov.rk(["I alt", rows.length, rows.reduce((t, x) => t + x.beloeb, 0)]); tot.font = { name: "Calibri", size: 10, bold: true };
-  const sg = ark(wb, "Sager", "Sager til viderefakturering", under, [{ t: "Vejmyndighed", w: 26 }, { t: "Sagsnummer", w: 14 }, { t: "Kryds", w: 8 }, { t: "Krydsnavn", w: 34 }, { t: "Type", w: 10 },
-    { t: "Fejl registreret", w: 14, f: "dd-mm-yyyy" }, { t: "Godkendt", w: 12, f: "dd-mm-yyyy" }, { t: "Arbejde", w: 50 }, { t: "Beløb ekskl. moms", w: 18, f: KR }], { xSplit: 2 });
-  rows.forEach(x => sg.rk([x.myndighed, x.c.sagsnr, x.c.anlaeg, ANL[x.c.anlaeg]?.navn || "", x.c.type, xDate(x.c.dato), xDate(x.dato), x.c.arbejde || "", x.beloeb]));
+  const KR = '#,##0.00 "kr";-#,##0.00 "kr"', D = "dd-mm-yyyy", under = `Udtrukket ${dk(TODAY)} · Beløb i kr og øre · Kreditnotaer med minus`;
+  const sg = f => f.type === "kredit" ? -1 : 1;
+  const ov = ark(wb, "Fakturaer", titel, under, [{ t: "Nr.", w: 14 }, { t: "Type", w: 11 }, { t: "Vejmyndighed", w: 24 }, { t: "Periode", w: 18 }, { t: "Nr. i økonomisystemet", w: 16 },
+    { t: "Fakturadato", w: 12, f: D }, { t: "Forfald", w: 12, f: D }, { t: "Ekskl. moms", w: 15, f: KR }, { t: "Moms", w: 13, f: KR }, { t: "Inkl. moms", w: 15, f: KR }, { t: "Betalt", w: 15, f: KR },
+    { t: "Mangler at betale", w: 15, f: KR }, { t: "Status", w: 18, s: 1 }], { xSplit: 1 });
+  list.forEach(f => { const t = fakturaTotal(f), s = fakturaStatus(f, TODAY);
+    ov.rk([f.nr, fakArt(f), f.myndighed, fakPeriode(f), f.sendt?.fakturanr || "", xDate(f.sendt?.dato), f.type === "kredit" ? null : xDate(f.forfald), sg(f) * t.ekskl, sg(f) * t.moms, sg(f) * t.inkl, t.betalt, t.rest,
+      s === "forfalden" ? `Ikke betalt, forfalden ${forfaldenDage(f, TODAY)} dage` : s === "betalt" ? "Godkendt: betalt" : FAKTURA_STATUS[s]]); });
+  const tot = ov.rk(["I alt", "", "", "", "", null, null, ...["ekskl", "moms", "inkl"].map(k => list.reduce((x, f) => x + sg(f) * fakturaTotal(f)[k], 0)), list.reduce((x, f) => x + fakturaTotal(f).betalt, 0), list.reduce((x, f) => x + fakturaTotal(f).rest, 0), ""]);
+  tot.font = { name: "Calibri", size: 10, bold: true };
+  const ln = ark(wb, "Sager", `${titel}: sager`, under, [{ t: "Nr.", w: 14 }, { t: "Vejmyndighed", w: 24 }, { t: "Sagsnummer", w: 14 }, { t: "Kryds", w: 9 }, { t: "Krydsnavn", w: 32 }, { t: "Type", w: 10 },
+    { t: "Fejl registreret", w: 13, f: D }, { t: "Godkendt", w: 12, f: D }, { t: "Arbejde", w: 46 }, { t: "Beløb ekskl. moms", w: 16, f: KR }], { xSplit: 3 });
+  list.forEach(f => f.linjer.forEach(l => ln.rk([f.nr, f.myndighed, l.sagsnr, l.anlaeg, ANL[l.anlaeg]?.navn || "", l.type, xDate(l.dato), xDate(l.godkendt), l.arbejde || "", sg(f) * l.beloeb])));
   const buf = await wb.xlsx.writeBuffer();
-  const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" })), download: `Afregning_${egen ? egen.replace(/\W+/g, "-") + "_" : ""}${st.fra}_${st.til}.xlsx` });
+  const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" })), download: `${filnavn.replace(/[^\wæøåÆØÅ-]+/g, "_")}.xlsx` });
   document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
-  toast(`Afregningen med ${rows.length} ${rows.length === 1 ? "sag" : "sager"} er hentet.`);
+  toast(`Excel-filen med ${list.length} ${list.length === 1 ? "faktura" : "fakturaer"} er hentet.`);
+}
+
+// ---------- list with filters (finance and the Employer) ----------
+const FAK_FILTRE = [["alle", "Alle"], ["kladde", "Kladder"], ["aaben", "Ikke betalt"], ["forfalden", "Forfaldne"], ["betalt", "Betalt"], ["kredit", "Kreditnotaer"]];
+const fakFilter = (f, k) => { const s = fakturaStatus(f, TODAY);
+  return k === "alle" || (k === "kredit" ? f.type === "kredit" : f.type === "faktura" && (k === "aaben" ? ["sendt", "delvis", "forfalden"].includes(s) : k === "betalt" ? ["betalt", "krediteret"].includes(s) : s === k)); };
+function fakListeHtml(alle) {
+  const lf = state.flf ||= { k: "alle", m: "", q: "" }, q = lf.q.trim().toLowerCase();
+  const pre = alle.filter(f => (!lf.m || f.myndighed === lf.m) && (!q || [f.nr, f.sendt?.fakturanr, f.myndighed, ...f.linjer.map(l => l.sagsnr + " " + l.anlaeg)].join(" ").toLowerCase().includes(q)));
+  const list = pre.filter(f => fakFilter(f, lf.k)).sort(fakSort);
+  return { list, html: `<section class="card"><div class="card-h">${ico("sheet")}<h2>Fakturaer og kreditnotaer</h2><span class="meta">${list.length} vist</span></div>
+    <div class="card-b" style="display:grid;gap:10px">
+      <div class="chips" role="group" aria-label="Status">${FAK_FILTRE.map(([k, l]) => `<button data-flk="${k}" aria-pressed="${lf.k === k}">${l}<span class="n">${pre.filter(f => fakFilter(f, k)).length}</span></button>`).join("")}</div>
+      <div class="row"><select id="fl-m" aria-label="Vejmyndighed" style="width:auto"><option value="">Alle vejmyndigheder</option>${MYNDIGHEDER.filter(m => m !== HL_MYN).map(m => `<option ${m === lf.m ? "selected" : ""}>${esc(m)}</option>`).join("")}</select>
+        <input type="search" id="fl-q" placeholder="Søg nr., sag eller kryds" value="${esc(lf.q)}" style="max-width:260px"><button class="btn" id="fl-xlsx" ${list.length ? "" : "disabled"}>Hent som Excel</button></div></div>
+    ${fakTable(list, { tom: "Ingen fakturaer matcher filtrene." })}</section>` };
+}
+function bindFakListe(body, list, rerender) {
+  body.querySelectorAll("[data-flk]").forEach(b => b.addEventListener("click", () => { state.flf.k = b.dataset.flk; rerender(); }));
+  document.getElementById("fl-m").addEventListener("change", e => { state.flf.m = e.target.value; rerender(); });
+  const qi = document.getElementById("fl-q");
+  qi.addEventListener("input", () => { state.flf.q = qi.value; clearTimeout(bindFakListe.h); bindFakListe.h = setTimeout(() => { rerender(); const n = document.getElementById("fl-q"); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 250); });
+  document.getElementById("fl-xlsx").addEventListener("click", e => fakExcelKnap(e.target, list, "Fakturaer til vejmyndigheder", `Fakturaer_${TODAY}`));
+  bindFak(body, rerender);
+}
+// per authority: invoiced, paid and outstanding
+function prMyndighedHtml() {
+  const ms = MYNDIGHEDER.filter(m => m !== HL_MYN), rows = ms.map(m => ({ m, n: fakNoegletal(fakturaer.filter(f => f.myndighed === m), TODAY) })).filter(x => fakturaer.some(f => f.myndighed === x.m));
+  return `<section class="card"><div class="card-h">${ico("pin")}<h2>Pr. vejmyndighed</h2><span class="meta">Inkl. moms</span></div><div class="tbl-wrap"><table><thead><tr><th>Vejmyndighed</th><th class="r">Faktureret i år</th><th class="r">Betalt i år</th><th class="r">Betalt sidste år</th><th class="r">Venter</th><th class="r">Forfaldent</th><th>Næste forfald</th></tr></thead>
+    <tbody>${rows.map(({ m, n }) => `<tr><td>${esc(m)}</td><td class="r num">${kr(n.faktureretIAar - n.krediteretIAar)}</td><td class="r num">${kr(n.betaltIAar)}</td><td class="r num">${kr(n.betaltSidsteAar)}</td><td class="r num">${kr(n.venter)}</td>
+      <td class="r num"${n.forfaldent ? ' style="color:var(--error);font-weight:700"' : ""}>${kr(n.forfaldent)}</td><td class="num">${n.naeste ? dk(n.naeste.dato) : "–"}</td></tr>`).join("") || `<tr><td colspan="7" class="empty">Ingen fakturaer endnu.</td></tr>`}</tbody></table></div></section>`;
+}
+const ventendeHtml = () => {
+  const ms = [...new Set(ventende.map(v => v.myndighed))].sort((a, b) => a.localeCompare(b, "da")), sum = l => l.reduce((t, v) => t + v.beloeb, 0);
+  return `<section class="card"><div class="card-h">${ico("ready")}<h2>Kommer på næste kørsel ${naesteKoersel()}</h2><span class="meta">${ventende.length} ${ventende.length === 1 ? "sag" : "sager"} · ${kr(sum(ventende))} ekskl. moms</span></div>
+    ${ms.length ? `<div class="tbl-wrap"><table><thead><tr><th>Vejmyndighed</th><th class="r">Sager</th><th class="r">Beløb ekskl. moms</th></tr></thead><tbody>
+    ${ms.map(m => { const l = ventende.filter(v => v.myndighed === m); return `<tr><td>${esc(m)}</td><td class="r num">${l.length}</td><td class="r num">${kr(sum(l))}</td></tr>`; }).join("")}</tbody></table></div>`
+      : `<div class="card-b hint">Ingen godkendte sager venter. Sager, Bygherren godkender i ${MAANEDER[+TODAY.slice(5, 7) - 1]}, kommer på kladden ${naesteKoersel()}.</div>`}</section>`;
+};
+
+// ---------- Økonomi (HL's finance team) ----------
+function renderOkonomi() {
+  finLocal();
+  const otab = state.otab || "arbejde";
+  const kladder = fakturaer.filter(f => f.status === "kladde"), forf = fakturaer.filter(f => fakturaStatus(f, TODAY) === "forfalden");
+  const aabneInd = fakturaer.flatMap(f => f.indsigelser.filter(i => !i.svar).map(i => ({ f, i })));
+  const udenEan = MYNDIGHEDER.filter(m => m !== HL_MYN && !harEan(m));
+  const todo = kladder.length + forf.length + aabneInd.length;
+  setNav([["arbejde", "Arbejdsliste", todo || null, todo > 0], ["fakturaer", "Fakturaer", fakturaer.length], ["myndigheder", "Myndigheder", udenEan.length || null, udenEan.some(m => kladder.some(f => f.myndighed === m))], ...(store.mode === "server" ? [["log", "Revisionslog"]] : [])],
+    otab, "otab", k => { state.otab = k; state.fsel = null; state.fform = null; render(); });
+  app.innerHTML = `<div id="obody"></div>`;
+  const body = document.getElementById("obody");
+  const sel = state.fsel && fakturaer.find(f => f.id === state.fsel);
+  if (sel && otab !== "log") return renderFaktura(body, sel, otab === "arbejde" ? "Arbejdsliste" : otab === "myndigheder" ? "Myndigheder" : "Fakturaer");
+  if (otab === "log") return renderAudit(body);
+  if (otab === "myndigheder") return renderStamdata(body);
+  if (otab === "fakturaer") {
+    const { list, html } = fakListeHtml(fakturaer);
+    body.innerHTML = `<section class="card page-h">${ico("sheet", true)}<div><div class="obj">Økonomi</div><h1>Fakturaer til vejmyndighederne</h1><div class="hint">Alle kladder, fakturaer og kreditnotaer. Klik på en for at se sagerne og registrere afsendelse, betaling eller rykker.</div></div></section>${html}`;
+    return bindFakListe(body, list, () => render());
+  }
+  const n = fakNoegletal(fakturaer, TODAY);
+  const blok = (titel, antal, indhold, tom) => `<section class="card"><div class="card-h">${ico(antal ? "decision" : "check")}<h2>${titel}</h2><span class="meta">${antal || "Intet at gøre"}</span></div>${antal ? indhold : `<div class="empty">${tom}</div>`}</section>`;
+  body.innerHTML = `<section class="card page-h">${ico("check", true)}<div style="flex:1;min-width:260px"><div class="obj">Økonomi · Hovedstadens Letbane</div><h1>Arbejdsliste</h1>
+      <div class="hint">Den 1. i hver måned danner portalen en kladde pr. vejmyndighed med sidste måneds godkendte sager (ikke garanti). Betaling netto ${FAKTURA.betalingsfrist} dage. Moms ${Math.round(FAKTURA.momsSats * 100)} %.</div></div></section>
+    <div style="display:grid;gap:12px;margin-bottom:12px">
+    ${blok("Kladder til kontrol og afsendelse", kladder.length, `<div class="tbl-wrap"><table><thead><tr><th>Nr.</th><th>Vejmyndighed</th><th>Periode</th><th class="r">Sager</th><th class="r">Inkl. moms</th><th>EAN</th></tr></thead><tbody>
+      ${kladder.sort(fakSort).map(f => `<tr class="clickrow" data-fak="${esc(f.id)}" tabindex="0"><td><button class="btn link" style="padding:0" data-fak="${esc(f.id)}">${esc(f.nr)}</button>${f.type === "kredit" ? ` <small class="hint">kreditnota</small>` : ""}</td><td>${esc(f.myndighed)}</td><td>${esc(fakPeriode(f))}</td>
+        <td class="r num">${f.linjer.length}</td><td class="r num">${f.type === "kredit" ? "−" : ""}${kr(fakturaTotal(f).inkl)}</td><td>${harEan(f.myndighed) ? `<span class="pill gar-on">OK</span>` : `<span class="pill late">Mangler</span>`}</td></tr>`).join("")}</tbody></table></div>`, "Alle kladder er sendt.")}
+    ${blok("Forfaldne fakturaer", forf.length, `<div class="tbl-wrap"><table><thead><tr><th>Nr.</th><th>Vejmyndighed</th><th>Forfald</th><th class="r">Mangler</th><th>Rykkere</th><th>Status</th></tr></thead><tbody>
+      ${forf.sort((a, b) => a.forfald.localeCompare(b.forfald)).map(f => `<tr class="clickrow" data-fak="${esc(f.id)}" tabindex="0"><td><button class="btn link" style="padding:0" data-fak="${esc(f.id)}">${esc(f.nr)}</button></td><td>${esc(f.myndighed)}</td><td class="num">${dk(f.forfald)}</td>
+        <td class="r num">${kr(fakturaTotal(f).rest)}</td><td>${f.rykkere.length ? `${f.rykkere.length}, senest ${dk(f.rykkere.at(-1).dato)}` : "Ingen endnu"}</td><td>${fakPill(f)}</td></tr>`).join("")}</tbody></table></div>`, "Ingen fakturaer er over betalingsfristen.")}
+    ${blok("Åbne indsigelser", aabneInd.length, `<div class="tbl-wrap"><table><thead><tr><th>Faktura</th><th>Vejmyndighed</th><th>Sag</th><th>Indsigelse</th><th>Modtaget</th></tr></thead><tbody>
+      ${aabneInd.map(({ f, i }) => `<tr class="clickrow" data-fak="${esc(f.id)}" tabindex="0"><td><button class="btn link" style="padding:0" data-fak="${esc(f.id)}">${esc(f.nr)}</button></td><td>${esc(f.myndighed)}</td><td>${esc(i.sagsnr)}</td><td>${esc(i.tekst.length > 90 ? i.tekst.slice(0, 90) + " …" : i.tekst)}</td><td class="num">${dkStamp(i.tid)}</td></tr>`).join("")}</tbody></table></div>`, "Ingen indsigelser venter på svar.")}
+    ${udenEan.length ? `<div class="note warn-note" style="margin:0"><b>${udenEan.length} ${udenEan.length === 1 ? "vejmyndighed mangler" : "vejmyndigheder mangler"} EAN-nummer:</b> ${udenEan.map(m => `${esc(m)}${kladder.some(f => f.myndighed === m) ? " (har en kladde)" : ""}`).join(", ")}. <button class="btn small" id="o-stam">Udfyld stamdata</button></div>` : ""}
+    ${ventendeHtml()}
+    </div>
+    <h2 class="sec-h">Nøgletal, alle vejmyndigheder</h2>
+    ${finTiles(n)}
+    <div style="display:grid;gap:12px"><section class="card"><div class="card-h">${ico("check")}<h2>Fakturaer pr. måned</h2><span class="meta">Seneste 12 måneder efter fakturadato, kr inkl. moms</span></div>${finChart(fakturaer)}</section>${prMyndighedHtml()}</div>`;
+  document.getElementById("o-stam")?.addEventListener("click", () => { state.otab = "myndigheder"; render(); });
+  bindFak(body, () => render()); bindTips(body);
+}
+// Billing details per authority (finance keeps them)
+function renderStamdata(body) {
+  const ms = MYNDIGHEDER.filter(m => m !== HL_MYN), sel = state.stamSel, s = stamdata[sel] || {}, form = state.stamForm || {};
+  body.innerHTML = `<section class="card page-h">${ico("pin", true)}<div><div class="obj">Økonomi</div><h1>Stamdata pr. vejmyndighed</h1><div class="hint">Bruges på e-fakturaen. EAN-nummeret er påkrævet for at sende via NemHandel. Ved afsendelse gemmes en kopi på fakturaen, så senere rettelser ikke ændrer sendte fakturaer.</div></div></section>
+    ${sel ? `<section class="card" style="margin-bottom:12px"><div class="card-h">${ico("form")}<h2>${esc(sel)}</h2></div><form class="card-b" id="st-form"><div class="fgrid">
+      <div class="field"><label for="st-ean">EAN-nummer</label><input type="text" id="st-ean" inputmode="numeric" maxlength="20" value="${esc(form.ean ?? s.ean ?? "")}"><span class="hint">13 cifre. Kontrolcifferet tjekkes.</span></div>
+      <div class="field"><label for="st-cvr">CVR-nummer</label><input type="text" id="st-cvr" inputmode="numeric" maxlength="12" value="${esc(form.cvr ?? s.cvr ?? "")}"><span class="hint">8 cifre (valgfrit).</span></div>
+      <div class="field"><label for="st-ref">Reference / ordrenummer</label><input type="text" id="st-ref" maxlength="60" value="${esc(form.reference ?? s.reference ?? "")}"><span class="hint">Det, myndigheden vil have på fakturaen.</span></div>
+      <div class="field"><label for="st-kon">Kontaktperson</label><input type="text" id="st-kon" maxlength="80" value="${esc(form.kontakt ?? s.kontakt ?? "")}"></div>
+      <div class="field"><label for="st-mail">E-mail</label><input type="email" id="st-mail" maxlength="120" value="${esc(form.email ?? s.email ?? "")}"></div></div>
+      <div class="err" id="st-err" ${form.err ? "" : "hidden"}>${esc(form.err || "")}</div>
+      <div class="row"><button class="btn primary" type="submit">Gem</button><button class="btn link" type="button" id="st-cancel">Luk</button></div></form></section>` : ""}
+    <section class="card"><div class="tbl-wrap"><table><thead><tr><th>Vejmyndighed</th><th>EAN</th><th>CVR</th><th>Reference</th><th>Kontakt</th><th>Opdateret</th><th></th></tr></thead><tbody>
+      ${ms.map(m => { const x = stamdata[m] || {}; return `<tr${m === sel ? ' class="sel"' : ""}><td><b>${esc(m)}</b></td><td>${x.ean ? esc(x.ean) : `<span class="pill late">Mangler</span>`}</td><td>${esc(x.cvr || "–")}</td><td>${esc(x.reference || "–")}</td>
+        <td>${esc(x.kontakt || "–")}${x.email ? `<br><small>${esc(x.email)}</small>` : ""}</td><td>${x.opdateret ? `${dkStamp(x.opdateret)}<br><small class="hint">${esc(x.af || "")}</small>` : "–"}</td><td><button class="btn small" data-stam="${esc(m)}">Ret</button></td></tr>`; }).join("")}</tbody></table></div></section>`;
+  body.querySelectorAll("[data-stam]").forEach(b => b.addEventListener("click", () => { state.stamSel = b.dataset.stam; state.stamForm = null; render(); window.scrollTo(0, 0); }));
+  document.getElementById("st-cancel")?.addEventListener("click", () => { state.stamSel = null; state.stamForm = null; render(); });
+  document.getElementById("st-form")?.addEventListener("submit", async e => {
+    e.preventDefault();
+    const d = { ean: document.getElementById("st-ean").value, cvr: document.getElementById("st-cvr").value, reference: document.getElementById("st-ref").value, kontakt: document.getElementById("st-kon").value, email: document.getElementById("st-mail").value };
+    try { await finStore.stam(sel, d); state.stamSel = null; state.stamForm = null; toast(`Stamdata for ${sel} er gemt.`); render(); }
+    catch (x) { state.stamForm = { ...d, err: x.message }; render(); }
+  });
+}
+
+// ---------- the Employer: follows invoicing and answers objections ----------
+function renderFakturering(body) {
+  finLocal();
+  const sel = state.fsel && fakturaer.find(f => f.id === state.fsel);
+  if (sel) return renderFaktura(body, sel, "Fakturering");
+  const aabneInd = fakturaer.flatMap(f => f.indsigelser.filter(i => !i.svar).map(i => ({ f, i })));
+  const { list, html } = fakListeHtml(fakturaer);
+  body.innerHTML = `<section class="card page-h">${ico("sheet", true)}<div style="flex:1;min-width:260px"><div class="obj">Fakturering</div><h1>Videre­fakturering til vejmyndighederne</h1>
+      <div class="hint">Alt, du godkender, undtagen garantisager, faktureres månedsvis bagud til krydsets vejmyndighed. Økonomi sender fakturaerne og registrerer betalinger. Du kan følge med og svare på indsigelser. Fortryder du en afgørelse på en faktureret sag, dannes der straks en kreditnota.</div></div></section>
+    ${aabneInd.length ? `<section class="card" style="margin-bottom:12px"><div class="card-h">${ico("decision")}<h2>Indsigelser, der venter på svar</h2><span class="meta">${aabneInd.length}</span></div><div class="tbl-wrap"><table><thead><tr><th>Faktura</th><th>Vejmyndighed</th><th>Sag</th><th>Indsigelse</th></tr></thead><tbody>
+      ${aabneInd.map(({ f, i }) => `<tr class="clickrow" data-fak="${esc(f.id)}" tabindex="0"><td><button class="btn link" style="padding:0" data-fak="${esc(f.id)}">${esc(f.nr)}</button></td><td>${esc(f.myndighed)}</td><td>${esc(i.sagsnr)}</td><td>${esc(i.tekst)}</td></tr>`).join("")}</tbody></table></div></section>` : ""}
+    ${finTiles(fakNoegletal(fakturaer, TODAY))}
+    <div style="display:grid;gap:12px;margin-bottom:12px">${prMyndighedHtml()}${ventendeHtml()}</div>
+    ${html}`;
+  bindFakListe(body, list, () => render());
+}
+
+// ---------- road authority: own invoices and key figures ----------
+function renderMynOkonomi(body) {
+  finLocal();
+  const egne = mineFakturaer();
+  const sel = state.fsel && egne.find(f => f.id === state.fsel);
+  if (sel) return renderFaktura(body, sel, "Økonomi");
+  if (state.myn === HL_MYN) {
+    body.innerHTML = `<section class="card page-h">${ico("sheet", true)}<div><div class="obj">Økonomi</div><h1>Fakturaer</h1></div></section>
+      <div class="note">Hovedstadens Letbane betaler som bygherre og får ikke fakturaer her. Godkendte sager faktureres videre til krydsets egen vejmyndighed.</div>`;
+    return;
+  }
+  const n = fakNoegletal(egne, TODAY), st = state.mfin ||= { fra: `${TODAY.slice(0, 4)}-01-01`, til: TODAY };
+  const iPer = egne.filter(f => f.sendt && f.sendt.dato >= st.fra && f.sendt.dato <= st.til);
+  const linjer = iPer.flatMap(f => f.linjer.map(l => ({ ...l, b: f.type === "kredit" ? -l.beloeb : l.beloeb })));
+  const grp = key => Object.entries(linjer.reduce((m, l) => (m[key(l)] = (m[key(l)] || 0) + l.b, m), {})).filter(([, v]) => Math.abs(v) > 0.004).sort((a, b) => b[1] - a[1]);
+  const kryds = grp(l => l.anlaeg), typer = grp(l => l.type), max = Math.max(1, ...kryds.map(x => x[1]), ...typer.map(x => x[1])), total = linjer.reduce((t, l) => t + l.b, 0);
+  const krBars = rows => `<ul class="bars">${rows.map(([label, v]) => `<li><span class="bl">${label}</span><span class="bt"><i style="width:${Math.max(2, v / max * 100)}%"></i></span><span class="bn num">${kr(v)}</span></li>`).join("")}</ul>`;
+  const forrige = addMonths(TODAY.slice(0, 8) + "01", -1), y = +TODAY.slice(0, 4);
+  body.innerHTML = `<section class="card page-h">${ico("sheet", true)}<div style="flex:1;min-width:260px"><div class="obj">Økonomi</div><h1>Fakturaer til ${esc(state.myn)}</h1>
+      <div class="hint">Signalservice, som Hovedstadens Letbane har godkendt på jeres kryds, faktureres månedsvis bagud. Betaling netto ${FAKTURA.betalingsfrist} dage. Garantisager betaler I ikke. Er I uenige i en sag, kan I gøre indsigelse mod netop den sag på fakturaen.</div></div>
+      <div class="act"><button class="btn" id="mo-xlsx" ${egne.length ? "" : "disabled"}>Hent alt som Excel</button></div></section>
+    ${finTiles(n)}
+    <div class="cols2" style="margin-bottom:12px">
+      <section class="card"><div class="card-h">${ico("check")}<h2>Fakturaer pr. måned</h2><span class="meta">Seneste 12 måneder efter fakturadato, kr inkl. moms</span></div>${finChart(egne)}</section>
+      <section class="card"><div class="card-h">${ico("pin")}<h2>Fordeling</h2><span class="meta">Kr ekskl. moms, efter fakturadato</span></div><div class="card-b">
+        <div class="fgrid"><div class="field"><label for="mo-fra">Fra</label>${d24("mo-fra", st.fra)}</div><div class="field"><label for="mo-til">Til</label>${d24("mo-til", st.til)}</div></div>
+        <div class="row" style="margin-bottom:12px"><button class="btn small primary" id="mo-vis">Vis</button><button class="btn small" data-mop="${y}-01-01|${TODAY}">I år</button><button class="btn small" data-mop="${y - 1}-01-01|${y - 1}-12-31">Sidste år</button><button class="btn small" data-mop="${forrige}|${TODAY}">Seneste 2 måneder</button></div>
+        <div class="hint" style="margin-bottom:8px">${dk(st.fra)} – ${dk(st.til)} · ${iPer.length} ${iPer.length === 1 ? "faktura" : "fakturaer"} · <b>${kr(total)}</b></div>
+        ${typer.length || kryds.length ? `<h3 class="sub-h">Pr. sagstype</h3>${krBars(typer)}<h3 class="sub-h">Pr. kryds</h3>${krBars(kryds.map(([k, v]) => [`<b>${esc(k)}</b> ${esc(ANL[k]?.navn || "")}`, v]))}` : `<div class="empty">${linjer.length ? "Alt faktureret i perioden er krediteret igen." : "Ingen fakturaer i perioden."}</div>`}
+      </div></section></div>
+    <section class="card"><div class="card-h">${ico("sheet")}<h2>Fakturaer og kreditnotaer</h2><span class="meta">${egne.length}</span></div>${fakTable(egne.slice().sort(fakSort), { egen: true, tom: "I har ingen fakturaer endnu." })}</section>`;
+  const per = (fra, til) => { if (!fra || !til || fra > til) return toast("Skriv en gyldig periode (dd.mm.åååå)."); st.fra = fra; st.til = til; render(); };
+  document.getElementById("mo-vis").addEventListener("click", () => per(parseDk(document.getElementById("mo-fra").value), parseDk(document.getElementById("mo-til").value)));
+  body.querySelectorAll("[data-mop]").forEach(b => b.addEventListener("click", () => per(...b.dataset.mop.split("|"))));
+  document.getElementById("mo-xlsx").addEventListener("click", e => fakExcelKnap(e.target, egne.slice().sort(fakSort), `Fakturaer til ${state.myn}`, `Fakturaer_${state.myn}_${TODAY}`));
+  bindFak(body, () => render()); bindTips(body);
+}
+// On the Employer's case page: where the case is invoiced, and what undoing the decision does
+function fakInfo(c) {
+  const fl = fakturaer.filter(f => f.linjer.some(l => l.sag === c.id));
+  if (!fl.length) return isApproved(c) && c.type !== "Garanti" ? `<p class="hint" style="margin:0">Faktureres til ${esc(myndighed(c.anlaeg))} på kladden ${naesteKoersel()} (månedsvis bagud).</p>` : "";
+  const sendtF = fl.filter(f => f.type === "faktura" && f.status !== "kladde"), net = linjeSum(fakturaer, c.id);
+  return `<div class="hint" style="margin:0">Faktureret på ${fl.map(f => `<button class="btn link" style="padding:0" data-fakto="${esc(f.id)}">${esc(f.nr)}</button> (${esc(f.type === "kredit" ? "kreditnota, " : "")}${FAKTURA_STATUS[fakturaStatus(f, TODAY)].toLowerCase()})`).join(", ")}.</div>
+    ${net > 0 ? `<div class="note warn-note" style="margin:0">${sendtF.length ? `Fortryder du afgørelsen, dannes der straks en kreditnota på ${kr(net)} ekskl. moms til ${esc(myndighed(c.anlaeg))}.` : "Sagen står på en kladde, der ikke er sendt. Fortryder du, tages den af kladden."}</div>` : ""}`;
 }
 
 // ---------- FAULT REPORTS ----------
@@ -2030,12 +2385,12 @@ const mynHead = () => `<section class="card page-h">${ico("pin", true)}<div><div
 function renderMyn() {
   const visible = cases.filter(c => isApproved(c) && egenMyndighed(c.anlaeg, state.myn)).map(publicCase);
   const mtab = state.mtab || "sager";
-  setNav([["sager", "Afsluttede sager", visible.length], ["ny", "Meld en fejl"], ["sendte", "Sendte fejlmeldinger", myReports().length], ["afregning", "Afregning"]], mtab, "mtab", k => { state.mtab = k; render(); });
+  setNav([["sager", "Afsluttede sager", visible.length], ["ny", "Meld en fejl"], ["sendte", "Sendte fejlmeldinger", myReports().length], ["okonomi", "Økonomi"]], mtab, "mtab", k => { state.mtab = k; state.fsel = null; state.fform = null; state.fins = null; render(); });
   if (mtab !== "sager") {
     app.innerHTML = `${mynHead()}<div id="mbody"></div>`;
-    document.getElementById("myn")?.addEventListener("change", e => { state.myn = e.target.value; state.msel = null; state.rsel = null; state.rdraft = null; state.mf = newFilter(["godkendt"]); render(); });
+    document.getElementById("myn")?.addEventListener("change", e => { state.myn = e.target.value; state.fsel = null; state.msel = null; state.rsel = null; state.rdraft = null; state.mf = newFilter(["godkendt"]); render(); });
     const mb = document.getElementById("mbody");
-    return mtab === "ny" ? renderReportForm(mb, "myn") : mtab === "afregning" ? renderAfregning(mb, state.myn) : renderReports(mb, "myn");
+    return mtab === "ny" ? renderReportForm(mb, "myn") : mtab === "okonomi" ? renderMynOkonomi(mb) : renderReports(mb, "myn");
   }
   const pane = listPane(visible.map(c => ({ c, checks: [] })), state.mf, { presets: [["alle", "Afsluttede sager", ["godkendt"]]], order: ["godkendt"], labels: { godkendt: "Afsluttet" }, showDev: false, selKey: "msel", defaults: ["godkendt"], obj: state.myn });
   const sel = pane.sel?.c;
@@ -2051,7 +2406,7 @@ function renderMyn() {
             <div><dt>Afsluttet</dt><dd>${sel.afgjort ? dk(sel.afgjort.slice(0, 10)) : "–"}</dd></div>
           </dl></div></section></aside>
       </div>` : `<div class="card empty">${esc(state.myn)} har ingen afsluttede sager endnu.</div>`}</div></div>`;
-  document.getElementById("myn")?.addEventListener("change", e => { state.myn = e.target.value; state.msel = null; state.rsel = null; state.rdraft = null; state.mf = newFilter(["godkendt"]); render(); });
+  document.getElementById("myn")?.addEventListener("change", e => { state.myn = e.target.value; state.fsel = null; state.msel = null; state.rsel = null; state.rdraft = null; state.mf = newFilter(["godkendt"]); render(); });
   pane.bind(app, () => render(), "mdetail");
   bindRtabs(app);
 }
@@ -2125,7 +2480,7 @@ const foot = document.createElement("div");
 foot.className = "wrap foot";
 foot.style.paddingBlock = "0 32px";
 document.body.insertBefore(foot, document.getElementById("toast"));
-document.getElementById("logout").addEventListener("click", async () => { try { await api("POST", "api/logout", {}); } catch (e) {} store.user = null; cases = []; tilsyn = []; render(); });
+document.getElementById("logout").addEventListener("click", async () => { try { await api("POST", "api/logout", {}); } catch (e) {} store.user = null; cases = []; tilsyn = []; fakturaer = []; stamdata = {}; ventende = []; state.fsel = null; render(); });
 (async () => {
   await store.init();
   if (store.mode === "server") {
@@ -2135,8 +2490,9 @@ document.getElementById("logout").addEventListener("click", async () => { try { 
     return;
   }
   // stored data that cannot be read (e.g. from an older version) is replaced by the example data
-  try { cases = readKey(KEY, fresh).map(initCase); reports = readKey(KEY_R, freshReports); tilsyn = readKey(KEY_T, freshTilsyn); if (!Array.isArray(reports) || !Array.isArray(tilsyn)) throw new Error("reports"); reports = reports.map(initReport); render(); }
-  catch (e) { cases = fresh().map(initCase); reports = freshReports().map(initReport); tilsyn = freshTilsyn(); save(); render(); toast("De gemte data kunne ikke læses. Eksempeldata er indlæst igen."); }
+  try { cases = readKey(KEY, fresh).map(initCase); reports = readKey(KEY_R, freshReports); tilsyn = readKey(KEY_T, freshTilsyn); if (!Array.isArray(reports) || !Array.isArray(tilsyn)) throw new Error("reports"); reports = reports.map(initReport);
+    fakturaer = readKey(KEY_F, () => seedFakturaer(cases)); stamdata = readKey(KEY_S, () => seedStamdata(fakturaer)); if (!Array.isArray(fakturaer)) throw new Error("fakturaer"); render(); }
+  catch (e) { cases = fresh().map(initCase); reports = freshReports().map(initReport); tilsyn = freshTilsyn(); fakturaer = seedFakturaer(cases); stamdata = seedStamdata(fakturaer); save(); render(); toast("De gemte data kunne ikke læses. Eksempeldata er indlæst igen."); }
   foot.innerHTML = `<span>Prototype med eksempeldata. Anlæggene er jeres signalkryds fra Kryds-træneren, mens sager, teknikere og priser er opdigtede. Data gemmes kun i denne browser.</span><button class="btn small" id="reset">Nulstil eksempeldata</button>`;
-  document.getElementById("reset").addEventListener("click", () => { cases = fresh().map(initCase); reports = freshReports().map(initReport); tilsyn = freshTilsyn(); state.tv = { view: "liste" }; draft = null; state.dec = {}; state.rdraft = null; state.rsel = null; save(); state.selected = "c1"; state.vsel = "c4"; Object.assign(state, newFilter(["afventer", "retur", "igang"])); state.lf = newFilter(["retur", "igang", "afventer"]); render(); toast("Eksempeldata nulstillet"); });
+  document.getElementById("reset").addEventListener("click", () => { cases = fresh().map(initCase); reports = freshReports().map(initReport); tilsyn = freshTilsyn(); fakturaer = seedFakturaer(cases); stamdata = seedStamdata(fakturaer); state.fsel = null; state.tv = { view: "liste" }; draft = null; state.dec = {}; state.rdraft = null; state.rsel = null; save(); state.selected = "c1"; state.vsel = "c4"; Object.assign(state, newFilter(["afventer", "retur", "igang"])); state.lf = newFilter(["retur", "igang", "afventer"]); render(); toast("Eksempeldata nulstillet"); });
 })();
