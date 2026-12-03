@@ -646,8 +646,8 @@ function bindDecision(c) {
 }
 
 // ---------- SPREADSHEET ----------
-const SHEET_HEAD = ["Sagsnummer", "Godkendt beløb", "Vejmyndighed", "Betaler", "Jobtype"];
-const sheetCells = c => [c.sagsnr, approved(c).toFixed(2).replace(".", ","), myndighed(c.anlaeg), betalesAf(c), c.type];
+const SHEET_HEAD = ["Sagsnummer", "Godkendt beløb", "Vejmyndighed", "Jobtype"];
+const sheetCells = c => [c.sagsnr, approved(c).toFixed(2).replace(".", ","), myndighed(c.anlaeg), c.type];
 function renderRegneark(body) {
   const rows = cases.filter(c => isApproved(c) || c.overfoert).sort((a, b) => a.dato.localeCompare(b.dato));
   const nye = rows.filter(c => sheetPending(c) && !c.overfoert);
@@ -655,7 +655,7 @@ function renderRegneark(body) {
   const list = state.onlyNew ? nye : rows.filter(isApproved);
   body.innerHTML = `
     <section class="card page-h">${ico("sheet", true)}<div><div class="obj">Regneark</div><h1>Godkendte sager til regnearket</h1>
-      <div class="hint">Sagsnummer, godkendt beløb, vejmyndighed, betaler og jobtype. Systemet husker, hvad der er overført.</div></div></section>
+      <div class="hint">Sagsnummer, godkendt beløb, vejmyndighed og jobtype. Systemet husker, hvad der er overført.</div></div></section>
     ${korr.length ? `<div class="korr"><b>${korr.length} ${korr.length === 1 ? "sag er" : "sager er"} ændret efter overførsel. Ret ${korr.length === 1 ? "rækken" : "rækkerne"} i regnearket:</b>
       ${korr.map(c => `<div class="row" style="justify-content:space-between"><span><span class="mono">${esc(c.sagsnr)}</span>: ${kr(c.overfoert.beloeb)} → <b>${kr(approved(c))}</b>${isApproved(c) ? "" : " (sagen er genåbnet eller afvist)"}</span><button class="btn small" data-fixed="${c.id}">Markér som rettet</button></div>`).join("")}</div>` : ""}
     <section class="card"><div class="card-h toolbar">
@@ -666,8 +666,8 @@ function renderRegneark(body) {
     <div id="copyarea" style="padding:0 16px"></div>
     <div class="tbl-wrap"><table class="sheet">
       <thead><tr>${SHEET_HEAD.map((h, i) => `<th class="${i === 1 ? "r" : ""}">${h}</th>`).join("")}<th>Overført</th></tr></thead>
-      <tbody>${list.map(c => `<tr class="${c.overfoert && !sheetPending(c) ? "done" : ""}"><td><button class="btn link" data-open="${c.id}">${esc(c.sagsnr)}</button></td><td class="r num">${kr(approved(c))}</td><td>${esc(myndighed(c.anlaeg))}</td><td>${esc(betalesAf(c))}</td><td><span class="tag ${tyClass(c.type)}">${c.type}</span>${c.status === "delvis" ? " (delvis)" : ""}</td><td>${!c.overfoert ? "Nej" : sheetPending(c) ? "Ændret" : "Ja"}</td></tr>`).join("") || `<tr><td colspan="6" class="empty">Alle godkendte sager er overført.</td></tr>`}</tbody>
-      <tfoot><tr><td>I alt</td><td class="r num">${kr(list.reduce((s, c) => s + approved(c), 0))}</td><td colspan="4"></td></tr></tfoot>
+      <tbody>${list.map(c => `<tr class="${c.overfoert && !sheetPending(c) ? "done" : ""}"><td><button class="btn link" data-open="${c.id}">${esc(c.sagsnr)}</button></td><td class="r num">${kr(approved(c))}</td><td>${esc(myndighed(c.anlaeg))}</td><td><span class="tag ${tyClass(c.type)}">${c.type}</span>${c.status === "delvis" ? " (delvis)" : ""}</td><td>${!c.overfoert ? "Nej" : sheetPending(c) ? "Ændret" : "Ja"}</td></tr>`).join("") || `<tr><td colspan="5" class="empty">Alle godkendte sager er overført.</td></tr>`}</tbody>
+      <tfoot><tr><td>I alt</td><td class="r num">${kr(list.reduce((s, c) => s + approved(c), 0))}</td><td colspan="3"></td></tr></tfoot>
     </table></div></section>`;
   body.querySelectorAll("[data-open]").forEach(b => b.addEventListener("click", () => { state.tab = "sager"; reveal(cases.find(x => x.id === b.dataset.open)); render(); }));
   body.querySelectorAll("[data-only]").forEach(b => b.addEventListener("click", () => { state.onlyNew = b.dataset.only === "1"; render(); }));
@@ -2236,10 +2236,7 @@ function renderMynOkonomi(body) {
   const kryds = grp(l => l.anlaeg), typer = grp(l => l.type), max = Math.max(1, ...kryds.map(x => x[1]), ...typer.map(x => x[1])), total = linjer.reduce((t, l) => t + l.b, 0);
   const krBars = rows => `<ul class="bars">${rows.map(([label, v]) => `<li><span class="bl">${label}</span><span class="bt"><i style="width:${Math.max(2, v / max * 100)}%"></i></span><span class="bn num">${kr(v)}</span></li>`).join("")}</ul>`;
   const forrige = addMonths(TODAY.slice(0, 8) + "01", -1), y = +TODAY.slice(0, 4);
-  body.innerHTML = `<section class="card page-h">${ico("sheet", true)}<div style="flex:1;min-width:260px"><div class="obj">Økonomi</div><h1>Fakturaer til ${esc(state.myn)}</h1>
-      <div class="hint">Signalservice, som Hovedstadens Letbane har godkendt på jeres kryds, faktureres månedsvis bagud. Betaling netto ${FAKTURA.betalingsfrist} dage. Garantisager betaler I ikke. Skadesager betaler I også, og I kan selv opkræve skadevolderen eller forsikringen bagefter. Er I uenige i en sag, kan I gøre indsigelse mod netop den sag på fakturaen.</div></div>
-      <div class="act"><button class="btn" id="mo-xlsx" ${egne.length ? "" : "disabled"}>Hent alt som Excel</button></div></section>
-    ${finTiles(n)}
+  body.innerHTML = `${finTiles(n)}
     <div class="cols2" style="margin-bottom:12px">
       <section class="card"><div class="card-h">${ico("check")}<h2>Fakturaer pr. måned</h2><span class="meta">Seneste 12 måneder efter fakturadato, kr inkl. moms</span></div>${finChart(egne)}</section>
       <section class="card"><div class="card-h">${ico("pin")}<h2>Fordeling</h2><span class="meta">Kr ekskl. moms, efter fakturadato</span></div><div class="card-b">
@@ -2249,7 +2246,9 @@ function renderMynOkonomi(body) {
         ${typer.length || kryds.length ? `<h3 class="sub-h">Pr. sagstype</h3>${krBars(typer)}<h3 class="sub-h">Pr. kryds</h3>${krBars(kryds.map(([k, v]) => [`<b>${esc(k)}</b> ${esc(ANL[k]?.navn || "")}`, v]))}` : `<div class="empty">${linjer.length ? "Alt faktureret i perioden er krediteret igen." : "Ingen fakturaer i perioden."}</div>`}
       </div></section></div>
     ${skadeHtml(egne)}
-    <section class="card"><div class="card-h">${ico("sheet")}<h2>Fakturaer og kreditnotaer</h2><span class="meta">${egne.length}</span></div>${fakTable(egne.slice().sort(fakSort), { egen: true, tom: "I har ingen fakturaer endnu." })}</section>`;
+    <section class="card"><div class="card-h">${ico("sheet")}<h2>Fakturaer og kreditnotaer</h2><span class="meta">${egne.length}</span></div>${fakTable(egne.slice().sort(fakSort), { egen: true, tom: "I har ingen fakturaer endnu." })}</section>
+    <section class="card page-h" style="margin-top:12px">${ico("sheet", true)}<div style="flex:1;min-width:260px"><div class="obj">Økonomi</div><h1>Fakturaer til ${esc(state.myn)}</h1></div>
+      <div class="act"><button class="btn" id="mo-xlsx" ${egne.length ? "" : "disabled"}>Hent alt som Excel</button></div></section>`;
   const per = (fra, til) => { if (!fra || !til || fra > til) return toast("Skriv en gyldig periode (dd.mm.åååå)."); st.fra = fra; st.til = til; render(); };
   document.getElementById("mo-vis").addEventListener("click", () => per(parseDk(document.getElementById("mo-fra").value), parseDk(document.getElementById("mo-til").value)));
   body.querySelectorAll("[data-mop]").forEach(b => b.addEventListener("click", () => per(...b.dataset.mop.split("|"))));
@@ -2392,7 +2391,7 @@ function renderReportForm(body, role) {
 // In a real system this filtering must happen on the server, so nothing else ever leaves it.
 const mynHead = () => `<section class="card page-h">${ico("pin", true)}<div><div class="obj">Logget ind som</div>
       ${store.mode === "server" ? `<b style="font-size:16px">${esc(state.myn)}</b>` : `<select id="myn" aria-label="Vejmyndighed" style="font-weight:700;font-size:16px;width:auto">${MYNDIGHEDER.map(m => `<option ${m === state.myn ? "selected" : ""}>${esc(m)}</option>`).join("")}</select>`}</div>
-      <div class="hint" style="flex:1;min-width:240px">Du kan melde fejl på ${state.myn === HL_MYN ? "alle kryds langs letbanen" : `anlæg under ${esc(state.myn)}`} og se færdigbehandlede sager med de beløb, der er godkendt til betaling.${store.mode === "server" ? "" : " I prototypen vælger du myndighed her. I den rigtige løsning har hver myndighed sit eget login."}</div></section>`;
+      <div class="hint" style="flex:1;min-width:240px">Du kan melde fejl på ${state.myn === HL_MYN ? "alle kryds langs letbanen" : `anlæg under ${esc(state.myn)}`} og se færdigbehandlede sager med de beløb, der er godkendt til betaling.</div></section>`;
 function renderMyn() {
   const visible = cases.filter(c => isApproved(c) && egenMyndighed(c.anlaeg, state.myn)).map(publicCase);
   const mtab = state.mtab || "sager";

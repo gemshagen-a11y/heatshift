@@ -37,7 +37,6 @@ h1, h2, h3 { text-wrap: balance; }
 .gh-top { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; justify-content: space-between; padding-block: 8px; }
 .app { display: flex; align-items: center; gap: 12px; }
 .app b { display: block; font-size: 17px; line-height: 1.2; }
-.app small { display: block; font-size: 12px; color: var(--muted); }
 .proto { font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--warning); background: var(--warning-bg); border-radius: 4px; padding: 2px 6px; }
 .role, .userbox { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--muted); }
 .gh-nav { display: flex; gap: 2px; overflow-x: auto; margin-bottom: -1px; }
@@ -152,7 +151,7 @@ h1, h2, h3 { text-wrap: balance; }
 @media (max-width: 900px) { .console { grid-template-columns: minmax(0, 1fr); } .listpane { position: static; max-height: 55vh; } }
 @media (max-width: 700px) { .fields { grid-template-columns: minmax(0, 1fr); } .path { overflow-x: auto; } .path li { flex: 0 0 auto; padding: 0 18px; font-size: 12px; }
   /* phone: the header scrolls away instead of covering a third of the screen */
-  .gh { position: static; } .app small { display: none; } .gh-top { padding-block: 6px; } .role > span { display: none; } }
+  .gh { position: static; } .gh-top { padding-block: 6px; } .role > span { display: none; } }
 
 /* Badges */
 .tag { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 12px; background: var(--bg); color: var(--fg-weak); white-space: nowrap; }
@@ -486,7 +485,7 @@ tfoot tr.sum td { border-top: 2px solid var(--line-strong); }
 <header class="gh">
   <div class="gh-in gh-top">
     <div class="app">
-      <div><b>Signalservice</b><small>Trafiksignalanlæg · servicesager fra ITS Teknik</small></div>
+      <div><b>Signalservice</b></div>
       <span class="proto">Prototype</span>
     </div>
     <div class="role userbox" id="userbox" hidden><span id="username"></span><button class="btn small" id="logout">Log ud</button></div>
