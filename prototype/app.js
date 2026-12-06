@@ -2065,7 +2065,7 @@ const finStore = {
     save(); return f;
   },
   async stam(m, d) {
-    if (store.mode === "server") { await api("POST", "api/stamdata", { ...d, myndighed: m }); await this.load(); return; }
+    if (store.mode === "server") { await api("POST", "api/stamdata", { ...d, myndighed: m, rev: stamdata[m]?.rev || 0 }); await this.load(); return; }
     const r = normStam(d);
     if (r.error) throw new ApiError(r.error);
     stamdata[m] = { ...r.stam, opdateret: nowStamp(), af: this.who() }; save();
@@ -2249,7 +2249,7 @@ function renderFaktura(body, f, back) {
     const nr = document.getElementById("fa-nr").value.trim(), dato = parseDk(document.getElementById("fa-dato").value), uden = document.getElementById("fa-uden")?.checked;
     if (!harEan(f.myndighed) && !uden) return fail("fa-send", new Error("Udfyld EAN-nummeret under Stamdata, eller sæt flueben ved, at den er sendt på anden måde."), { nr, dato });
     if (!lock(e.target)) return;
-    try { ok(`${fakArt(f)} ${f.nr} er markeret som sendt. ${f.myndighed} kan nu se den.`, await finStore.act(f, "send", { fakturanr: nr, dato })); } catch (x) { fail("fa-send", x, { nr, dato }); }
+    try { ok(`${fakArt(f)} ${f.nr} er markeret som sendt. ${f.myndighed} kan nu se den.`, await finStore.act(f, "send", { fakturanr: nr, dato, uden: !!uden })); } catch (x) { fail("fa-send", x, { nr, dato }); }
   });
   document.getElementById("fa-bet")?.addEventListener("submit", async e => {
     e.preventDefault();
@@ -2749,15 +2749,25 @@ function renderLogin() {
     render();
   });
 }
+// The newest 500 entries first; older ones are fetched a page at a time
 async function renderAudit(body) {
   body.innerHTML = `${pageHead("Revisionslog", { sub: "Hvem gjorde hvad og hvornår" })}<section class="card"><div class="empty">Henter …</div></section>`;
-  try {
-    const { entries } = await api("GET", "api/audit");
+  const all = [];
+  const vis = more => {
     body.lastElementChild.innerHTML = `<div class="tbl-wrap"><table class="rt"><thead><tr><th>Tidspunkt</th><th>Bruger</th><th>Handling</th><th>Sag</th><th>Detaljer</th></tr></thead>
-      <tbody>${entries.map(e => `<tr><td class="num id">${esc(new Date(e.ts).toLocaleString("da-DK", { dateStyle: "short", timeStyle: "short" }))}</td><td>${esc(e.user || "–")}</td><td>${esc(e.action)}</td><td>${esc(e.sagsnr || "")}</td><td>${esc(e.detail || "")}</td></tr>`).join("") || `<tr><td colspan="5" class="empty">Ingen hændelser endnu.</td></tr>`}</tbody></table></div>`;
+      <tbody>${all.map(e => `<tr><td class="num id">${esc(dkStamp(isoTilStamp(e.ts)))}</td><td>${esc(e.user || "–")}</td><td>${esc(e.action)}</td><td>${esc(e.sagsnr || "")}</td><td>${esc(e.detail || "")}</td></tr>`).join("") || `<tr><td colspan="5" class="empty">Ingen hændelser.</td></tr>`}</tbody></table></div>
+      ${more ? `<div class="card-b"><button class="btn" id="au-more">Vis ældre</button></div>` : ""}`;
     labelTables(body);
-  } catch (e) { body.lastElementChild.innerHTML = `<div class="empty err">${esc(e.message)}</div>`; }
+    document.getElementById("au-more")?.addEventListener("click", e => { e.target.disabled = true; hent(all.at(-1)?.id); });
+  };
+  const hent = async before => {
+    try { const j = await api("GET", `api/audit${before ? `?before=${encodeURIComponent(before)}` : ""}`); all.push(...j.entries); vis(j.more); }
+    catch (e) { body.lastElementChild.innerHTML = `<div class="empty err">${esc(e.message)}</div>`; }
+  };
+  await hent();
 }
+// an ISO time from the server as local Danish time "yyyy-mm-dd hh:mm"
+const isoTilStamp = iso => { const p = Object.fromEntries(new Intl.DateTimeFormat("da-DK", { timeZone: "Europe/Copenhagen", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(new Date(iso)).map(x => [x.type, x.value])); return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}`; };
 
 // ---------- CHANGES FROM OTHERS ----------
 // On the server other people change cases too. The page checks now and then and offers to refresh,

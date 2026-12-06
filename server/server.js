@@ -95,14 +95,13 @@ function brake(ip, name) {
   const [byUser, byIp] = brakeKeys(ip, name);
   if (recent(byUser).length >= BRAKE.perUser || recent(byIp).length >= BRAKE.perIp) throw new HttpError(429, `For mange forsøg. Vent ${BRAKE.minutes} minutter.`);
 }
-const brakeFail = (ip, name) => brakeKeys(ip, name).forEach(k => attempts.set(k, [...recent(k), Date.now()]));
-// Wrong passwords and wrong SMS codes count together; 5 in a row lock the account for 15 minutes
-function accountFail(u, what, ip) {
-  const failed = u.failed + 1;
-  db.prepare("UPDATE users SET failed = ?, locked_until = ? WHERE id = ?").run(failed >= 5 ? 0 : failed, failed >= 5 ? Date.now() + 15 * 60e3 : 0, u.id);
-  L.audit(u, failed >= 5 ? `Konto låst efter 5 forkerte forsøg (${what})` : `Forkert ${what}`, null, null, ip);
-}
-const LOGIN_FAILED = "Forkert brugernavn eller adgangskode. Efter 5 forkerte forsøg låses kontoen i 15 minutter.";
+// the moment a brake is reached, it is written in the audit log (once, not for every refused try)
+const brakeFail = (ip, name) => brakeKeys(ip, name).forEach((k, i) => { const l = [...recent(k), Date.now()]; attempts.set(k, l);
+  if (l.length === (i ? BRAKE.perIp : BRAKE.perUser)) L.audit(null, "Login bremset", null, i ? `${BRAKE.perIp} forkerte forsøg fra IP-adressen` : `${BRAKE.perUser} forkerte forsøg på ${String(name).slice(0, 60)}`, ip); });
+// Accounts are not locked: anyone who knows a user name could then lock a colleague out. Guessing is stopped by the brake
+// per IP address and user name above. Each wrong password or SMS code is written in the audit log.
+function accountFail(u, what, ip) { L.audit(u, `Forkert ${what}`, null, null, ip); }
+const LOGIN_FAILED = "Forkert brugernavn eller adgangskode.";
 // Upload limits per user (see /api/files)
 const UPLOAD = { parallel: 3, files: 30, bytes: 100 * 1024 * 1024,
   msg: "Du har for mange uploadede filer, der ikke er gemt på en sag, fejlmelding eller et tilsyn (højst 30 filer eller 100 MB). Gem først det, du er i gang med, og prøv igen." };
@@ -179,7 +178,7 @@ function fakturaer(cases = L.allCases()) {
 // Finance and the Employer see everything; a road authority sees its own invoices once they are sent
 function visibleFakturaer(u, fakt) {
   if (u.role === "okonomi" || u.role === "kontrol") return fakt;
-  return fakt.filter(f => f.myndighed === u.myndighed && f.status !== "kladde");
+  return fakt.filter(f => f.myndighed === u.myndighed && f.status !== "kladde").map(core.publicFaktura);
 }
 const fakNotFound = () => { throw new HttpError(404, "Fakturaen findes ikke."); };
 const fakUpToDate = (f, rev) => { if (rev == null) throw new HttpError(422, STALE); if (Number(rev) !== (f.rev || 0)) throw new HttpError(409, "Fakturaen er ændret, siden du åbnede den. Siden er opdateret. Prøv igen."); };
@@ -204,9 +203,10 @@ function fakturaAction(roles, fn) {
 }
 const err = e => e ? { error: e } : null;
 // The audit entries finance may see: all invoicing actions, and its own logins
-const FINANCE_LOG = ["Fakturakladde dannet", "Faktura sendt", "Kreditnota sendt", "Kreditnota dannet", "Betaling registreret", "Rykker registreret",
+const FINANCE_LOG = ["Fakturakladde dannet", "Fakturakladde ændret", "Faktura sendt", "Kreditnota sendt", "Kreditnota dannet", "Betaling registreret", "Rykker registreret",
   "Indsigelse mod faktura", "Indsigelse besvaret", "Stamdata ændret"];
 const OWN_LOG = ["Logget ind", "Logget ud", "Forkert adgangskode", "Forkert SMS-kode"];
+const AUDIT_PAGE = 500;
 
 // ---------- routes ----------
 const routes = [
@@ -217,11 +217,10 @@ const routes = [
     brake(ip, name);
     const u = db.prepare("SELECT * FROM users WHERE username = ?").get(name);
     // a locked account, an unknown user and a wrong password get the same answer, and the password is always checked
-    const locked = !!u && u.locked_until > Date.now();
-    const ok = L.verifyPassword(String(password || ""), u ? u.pw_hash : L.DUMMY_HASH) && u && u.active && !locked;
+    const ok = L.verifyPassword(String(password || ""), u ? u.pw_hash : L.DUMMY_HASH) && u && u.active;
     if (!ok) {
       brakeFail(ip, name);
-      if (u && !locked) accountFail(u, "adgangskode", ip);
+      if (u) accountFail(u, "adgangskode", ip);
       throw new HttpError(401, LOGIN_FAILED);
     }
     // the failure count is only reset when the SMS code is right too (see /api/login/verify)
@@ -240,12 +239,11 @@ const routes = [
     const acc = db.prepare("SELECT * FROM users WHERE id = ?").get(s.user_id);
     brake(ip, acc.username);
     const endSession = msg => { db.prepare("DELETE FROM sessions WHERE token_hash = ?").run(s.token_hash); throw new HttpError(401, msg); };
-    if (acc.locked_until > Date.now()) endSession("Kontoen er midlertidigt låst efter for mange forkerte forsøg. Prøv igen om 15 minutter.");
     if (s.code_expires < Date.now() || s.code_tries >= 5) endSession("Koden er udløbet eller brugt for mange gange. Start forfra.");
     db.prepare("UPDATE sessions SET code_tries = code_tries + 1 WHERE token_hash = ?").run(s.token_hash);
     const given = Buffer.from(L.sha256(String(code || "").trim())), want = Buffer.from(s.code_hash);
     if (!crypto.timingSafeEqual(given, want)) {
-      // wrong codes count on the account like wrong passwords, so new logins do not give new rounds of guesses
+      // wrong codes count in the brake like wrong passwords, so new logins do not give new rounds of guesses
       brakeFail(ip, acc.username); accountFail(acc, "SMS-kode", ip);
       throw new HttpError(401, "Koden er forkert.");
     }
@@ -273,10 +271,14 @@ const routes = [
     const draft = obj((await readJson(req, 1e6)).draft);
     const t = L.tx(() => {
       const all = L.allTilsyn(), key = String(draft.id || draft.newId || ""), old = all.find(x => x.id === key);
-      const c = draft.sag ? findCase(String(draft.sag)) : null;
+      // an inspection that was changed by someone else after this copy was loaded is not overwritten
+      if (old && draft.rev != null && Number(draft.rev) !== (old.rev || 0)) throw new HttpError(409, "Tilsynet er ændret af en anden, siden du åbnede det. Genindlæs siden, og prøv igen.");
+      // an inspection stays on the case it was made for
+      const sagId = old?.sag || (draft.sag ? String(draft.sag) : null), c = sagId ? findCase(sagId) : null;
       const fotos = resolveFiles(u, draft.fotos, old ? old.fotos : []);
       const r = core.saveTilsyn(all, { ...draft, fotos }, c, { navn: u.name });
       if (r.error) throw new HttpError(422, r.error);
+      r.tilsyn.rev = (old?.rev || 0) + 1;
       L.saveTilsynRow(r.tilsyn); attach(r.tilsyn.fotos, r.tilsyn.id);
       // the fault class chosen at inspection applies to the case's response time
       if (c && r.klasse && c.klasse !== r.klasse) { c.klasse = r.klasse; L.saveCase(c); }
@@ -404,8 +406,10 @@ const routes = [
       L.saveCase(c); attach(files, c.id);
       if (p.action === "undo") {
         const fakt = L.allFakturaer(), r = core.fakturaVedFortryd(fakt, c, fakWho(u), () => crypto.randomUUID());
+        r.removed.forEach(() => L.audit(u, "Fakturakladde ændret", c, `${c.sagsnr} er taget af kladden, og kladden er slettet, fordi den ikke har flere sager`, clientIp(req)));
+        r.changed.filter(f => f.type === "faktura" && f.status === "kladde").forEach(f => L.audit(u, "Fakturakladde ændret", c, `${f.nr}: ${c.sagsnr} er taget af kladden`, clientIp(req)));
         r.removed.forEach(L.deleteFaktura); r.changed.forEach(L.saveFaktura);
-        r.changed.filter(f => f.type === "kredit").forEach(f => L.audit(u, "Kreditnota dannet", c, `${f.nr} for ${f.kreditFor}, ${core.kr(core.fakturaTotal(f).inkl)}`, clientIp(req)));
+        r.changed.filter(f => f.type === "kredit").forEach(f => L.audit(u, "Kreditnota dannet", c, `${f.nr} for ${f.kreditFor}, ${core.kr(core.fakturaTotal(f).inkl)} inkl. moms`, clientIp(req)));
       }
       const label = { approve: core.STATUS[c.status], retur: "Sendt retur", reject: "Afvist", undo: "Afgørelse fortrudt" }[p.action];
       L.audit(u, label, c, p.action === "approve" ? `Godkendt ${core.kr(core.approved(c))} af ${core.kr(core.total(c))}, faktureres til ${core.betalesAf(c)}` : String(p.msg || "").slice(0, 200), clientIp(req));
@@ -437,8 +441,11 @@ const routes = [
   }],
   ["POST", /^\/api\/fakturaer\/([^/]+)\/send$/, fakturaAction(["okonomi"], (u, p, f, fakt) => {
     const org = f.kreditFor ? fakt.find(x => x.nr === f.kreditFor) : null;
-    return err(core.sendFaktura(f, { fakturanr: p.fakturanr, dato: p.dato }, fakWho(u), L.allStamdata()[f.myndighed] || null, org, fakt))
-      || { save: org ? [f, org] : [f], audit: f.type === "kredit" ? "Kreditnota sendt" : "Faktura sendt", detail: `nr. ${f.sendt.fakturanr}, ${core.kr(core.fakturaTotal(f).inkl)}` };
+    // without an EAN number the e-invoice cannot go through NemHandel: finance must say it was sent another way, and that is logged
+    const stam = L.allStamdata()[f.myndighed] || null, udenEan = !stam?.ean;
+    if (udenEan && p.uden !== true) return { error: `${f.myndighed} mangler EAN-nummer. Udfyld stamdata, eller angiv at ${f.type === "kredit" ? "kreditnotaen" : "fakturaen"} er sendt på anden måde.` };
+    return err(core.sendFaktura(f, { fakturanr: p.fakturanr, dato: p.dato }, fakWho(u), stam, org, fakt))
+      || { save: org ? [f, org] : [f], audit: f.type === "kredit" ? "Kreditnota sendt" : "Faktura sendt", detail: `nr. ${f.sendt.fakturanr}, ${core.kr(core.fakturaTotal(f).inkl)} inkl. moms${udenEan ? ", uden EAN (sendt på anden måde)" : ""}` };
   })],
   ["POST", /^\/api\/fakturaer\/([^/]+)\/betaling$/, fakturaAction(["okonomi"], (u, p, f) =>
     err(core.registrerBetaling(f, { dato: p.dato, beloeb: p.beloeb }, fakWho(u))) || { audit: "Betaling registreret", detail: `${core.kr(f.betalinger.at(-1).beloeb)} den ${f.betalinger.at(-1).dato}` })],
@@ -456,17 +463,24 @@ const routes = [
     if (!core.MYNDIGHEDER.includes(p.myndighed) || p.myndighed === core.HL_MYN) throw new HttpError(422, "Ukendt vejmyndighed.");
     const r = core.normStam(p);
     if (r.error) throw new HttpError(422, r.error);
-    L.saveStamdata(p.myndighed, { ...r.stam, opdateret: core.nowStamp(), af: fakWho(u) });
+    L.tx(() => {
+      const cur = L.allStamdata()[p.myndighed];
+      if (p.rev == null) throw new HttpError(422, STALE);
+      if (Number(p.rev) !== (cur?.rev || 0)) throw new HttpError(409, "Stamdata er ændret af en anden, siden du åbnede dem. Siden er opdateret. Prøv igen.");
+      L.saveStamdata(p.myndighed, { ...r.stam, opdateret: core.nowStamp(), af: fakWho(u), rev: (cur?.rev || 0) + 1 });
+    });
     L.audit(u, "Stamdata ændret", null, `${p.myndighed}: EAN ${r.stam.ean || "mangler"}`, clientIp(req));
     send(res, 200, { ok: true });
   }],
   // Finance sees only the invoicing entries and its own logins, not what happens on the cases
   ["GET", /^\/api\/audit$/, async (req, res) => {
     const u = requireUser(req, ["kontrol", "okonomi"]);
-    const cols = "SELECT ts, username AS user, action, sagsnr, detail FROM audit";
-    send(res, 200, { entries: u.role === "kontrol" ? db.prepare(`${cols} ORDER BY id DESC LIMIT 500`).all()
-      : db.prepare(`${cols} WHERE action IN (${FINANCE_LOG.map(() => "?").join(", ")}) OR (user_id = ? AND (action IN (${OWN_LOG.map(() => "?").join(", ")}) OR action LIKE ?)) ORDER BY id DESC LIMIT 500`)
-        .all(...FINANCE_LOG, u.id, ...OWN_LOG, "Konto låst%") });
+    const before = Number(new URL(req.url, "http://x").searchParams.get("before")) || Number.MAX_SAFE_INTEGER;
+    const cols = "SELECT id, ts, username AS user, action, sagsnr, detail FROM audit";
+    const entries = u.role === "kontrol" ? db.prepare(`${cols} WHERE id < ? ORDER BY id DESC LIMIT ${AUDIT_PAGE}`).all(before)
+      : db.prepare(`${cols} WHERE id < ? AND (action IN (${FINANCE_LOG.map(() => "?").join(", ")}) OR (user_id = ? AND action IN (${OWN_LOG.map(() => "?").join(", ")}))) ORDER BY id DESC LIMIT ${AUDIT_PAGE}`)
+        .all(before, ...FINANCE_LOG, u.id, ...OWN_LOG);
+    send(res, 200, { entries, more: entries.length === AUDIT_PAGE });
   }],
 ];
 
@@ -498,6 +512,8 @@ const server = http.createServer(async (req, res) => {
   } catch (e) {
     // a request body that is too big is not read to the end, so the connection is closed after the answer
     if (e instanceof HttpError) { if (e.status === 413) res.setHeader("Connection", "close"); return fail(res, e.status, e.message); }
+    // another process (e.g. a backup or admin.js) held the database longer than the busy timeout
+    if (e?.errcode === 5 || /database is locked/.test(e?.message || "")) { if (!res.headersSent) fail(res, 503, "Systemet er optaget lige nu. Prøv igen om lidt."); return; }
     console.error(e);
     if (!res.headersSent) fail(res, 500, "Der opstod en fejl på serveren.");
   }

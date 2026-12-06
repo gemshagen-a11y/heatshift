@@ -14,6 +14,7 @@ const db = new DatabaseSync(path.join(DATA_DIR, "signalservice.db"));
 db.exec(`
   PRAGMA journal_mode = WAL;
   PRAGMA foreign_keys = ON;
+  PRAGMA busy_timeout = 5000;
   CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY, username TEXT UNIQUE NOT NULL, name TEXT NOT NULL,
     role TEXT NOT NULL CHECK (role IN ('kontrol', 'lev', 'myn', 'okonomi')), myndighed TEXT, phone TEXT NOT NULL,
@@ -38,6 +39,10 @@ db.exec(`
   -- the audit log is append-only
   CREATE TRIGGER IF NOT EXISTS audit_no_update BEFORE UPDATE ON audit BEGIN SELECT RAISE(ABORT, 'audit log is append-only'); END;
   CREATE TRIGGER IF NOT EXISTS audit_no_delete BEFORE DELETE ON audit BEGIN SELECT RAISE(ABORT, 'audit log is append-only'); END;
+  -- INSERT OR REPLACE would remove an old row without the delete trigger: an insert may only add a new, higher id
+  -- (an id the database assigns itself is -1 inside the trigger)
+  DROP TRIGGER IF EXISTS audit_no_replace;
+  CREATE TRIGGER audit_no_replace BEFORE INSERT ON audit WHEN NEW.id IS NOT NULL AND NEW.id >= 0 AND NEW.id <= (SELECT COALESCE(MAX(id), 0) FROM audit) BEGIN SELECT RAISE(ABORT, 'audit log is append-only'); END;
 `);
 // Databases made before the finance role existed: rebuild the users table with the new role list
 if (!/'okonomi'/.test(db.prepare("SELECT sql FROM sqlite_master WHERE name = 'users'").get().sql)) {
@@ -137,8 +142,9 @@ function cleanName(name) {
 }
 function storeFile(user, name, data) {
   const clean = cleanName(name);
-  const ext = clean.split(".").pop().toLowerCase();
-  if (!FILE_TYPES[ext]) throw new Error(`Filtypen .${ext} er ikke tilladt. Tilladt: ${Object.keys(FILE_TYPES).join(", ")}.`);
+  // a name needs a real extension after a dot: "pdf" or ".pdf" alone is not a pdf file
+  const m = /\.([^.]+)$/.exec(clean), ext = m && m.index > 0 ? m[1].toLowerCase() : "";
+  if (!Object.hasOwn(FILE_TYPES, ext)) throw new Error(`Filtypen .${ext} er ikke tilladt. Tilladt: ${Object.keys(FILE_TYPES).join(", ")}.`);
   const buf = Buffer.from(String(data || ""), "base64");
   if (!buf.length) throw new Error("Filen er tom.");
   if (buf.length > MAX_FILE) throw new Error("Filen er større end 10 MB.");

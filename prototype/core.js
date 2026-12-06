@@ -16,11 +16,13 @@ const ANLAEG = [
   ["Gladsaxe","G11","Ramper til M3",1],["Gladsaxe","G10","Dynamovej/Gladsaxe Ringvej"],["Gladsaxe","G9a+G9b","Hillerødmotorvejen/Gladsaxe Ringvej",1],["Gladsaxe","G8","Gladsaxe Møllevej/Gladsaxe Ringvej"],["Gladsaxe","G7","Tobaksvejen/Gladsaxe Ringvej"],["Gladsaxe","G6","Buddingevej/Søborg Hovedgade (Buddinge Rundkørslen)"],["Gladsaxe","G5+G4b","Buddingevej/Kildebakken/Fremtidsvej/Klausdalsbrovej"],["Gladsaxe","G4a","Buddingevej/Buddinge Station"],["Gladsaxe","G3","Kong Hans Allé/Buddingevej/Snogegårdsvej"],["Gladsaxe","G2a+G2b","Motorring 3/Buddingevej",1],["Gladsaxe","G1","Gammelmosevej/Buddingevej"],
   ["Lyngby","L10","Nybrovej/Buddingevej"],["Lyngby","L9","Christian X's Allé/Buddingevej"],["Lyngby","L8","Engelsborgvej/Buddingevej"],["Lyngby","L7","Banegårdspladsen Lyngby"],["Lyngby","L6","Lyngby Hovedgade"],["Lyngby","L5","Kanalvej/Klampenborgvej"],["Lyngby","L4","Firskovvej/Klampenborgvej"],["Lyngby","L3","Sorgenfrigårdsvej/Klampenborgvej"],["Lyngby","L2a","Fortunbyen Station"],["Lyngby","L2/L11","Klampenborgvej/Lundtoftegårdsvej/Lyngbygårdsvej"],["Lyngby","L12","Lundtoftegårdsvej ('Ferrari-krydset')"],["Lyngby","L13","Akademivej/Kollegiebakken"],["Lyngby","L14","Akademivej/Asmussens Allé"],["Lyngby","L15","Asmussens Allé/Anker Engelunds Vej/Knuth-Winterfeldts Allé"],["Lyngby","L17","Anker Engelunds Vej/Kollegiebakken"],["Lyngby","L18","Anker Engelunds Vej/Lundtoftegårdsvej"],["Lyngby","L19","Rævehøjvej/Lundtoftegårdsvej (station Rævehøjvej)"]
 ].map(([kommune, kode, navn, vd]) => ({ kommune, kode, navn, vd: !!vd }));
-const ANL = Object.fromEntries(ANLAEG.map(a => [a.kode, a]));
+// lookup tables have no prototype, so keys like "constructor" or "__proto__" from a request find nothing
+const dict = o => Object.assign(Object.create(null), o);
+const ANL = dict(Object.fromEntries(ANLAEG.map(a => [a.kode, a])));
 const KOMMUNER = [...new Set(ANLAEG.map(a => a.kommune))];
-const KOMMUNE_NAVN = { Lyngby: "Lyngby-Taarbæk Kommune" };
+const KOMMUNE_NAVN = dict({ Lyngby: "Lyngby-Taarbæk Kommune" });
 // Owners that are neither the municipality nor Vejdirektoratet (from the AAMS dropdown database)
-const EJER = { L13: "DTU", L14: "DTU" };
+const EJER = dict({ L13: "DTU", L14: "DTU" });
 const myndighed = kode => { const a = ANL[kode]; if (!a) return ""; return EJER[kode] || (a.vd ? "Vejdirektoratet" : (KOMMUNE_NAVN[a.kommune] || a.kommune + " Kommune")); };
 
 // Tilbudsliste: the posts from the tender (x.4, x.5, x.7 VO-0001). Prices are PLACEHOLDERS until the real ones are entered.
@@ -157,7 +159,7 @@ const POSTER = [
 const EFTERSYN_POSTER = ["x.5.7.4", "x.5.7.5"];
 const TIME_POSTER = POSTER.filter(p => p.kategori === "x.5.1").map(p => p.nr);
 const OOH_POSTER = ["x.4.1.3", "x.5.1.3", "x.5.1.4", "x.5.1.6", "x.5.1.7"];
-const POST = Object.fromEntries(POSTER.map(p => [p.nr, p]));
+const POST = dict(Object.fromEntries(POSTER.map(p => [p.nr, p])));
 // Documentation per invoice line (AAMS workbook, sheet 03). filer: kinds of file that are required;
 // mast: one pole number per unit (one per line for metres); fraTil: cable between two poles;
 // retning and sn: direction and serial numbers of the old and new unit. Component posts get the pole,
@@ -166,7 +168,7 @@ const FILTYPER = { fotoDN: "Fotos af defekt og ny", fotoAA: "Fotos ved ankomst o
   koere: "Køreseddel", jord: "Kvittering for jord", defekt: "Dokumentation af defekten", kal: "Dokumentation af kalibrering",
   kabel: "Markering på as-built kabeltegning", dok: "Dokumentation" };
 const range = (pre, a, b) => Array.from({ length: b - a + 1 }, (_, i) => `${pre}.${a + i}`);
-const DOKKRAV = {};
+const DOKKRAV = dict({});
 const krav = (nrs, k) => nrs.forEach(n => { DOKKRAV[n] = k; });
 krav(range("x.5.1", 5, 7), { filer: ["ue"] });
 krav(["x.5.2.1"], { filer: ["ue", "koere", "jord", "fotoAA"] });
@@ -202,7 +204,7 @@ const INDEHOLDT = [
 ];
 const RULES = { eftersynPrAar: 2, minDageMellemEftersyn: 120, dobbeltVindueDage: 7, beloebsgraense: 25000, normalStart: "07:00", normalSlut: "15:30" };
 const TYPER = ["Drift", "Skade", "Garanti", "Eftersyn"];
-const TYPE_SLUG = { Drift: "drift", Skade: "skade", Garanti: "garanti", Eftersyn: "eftersyn" };
+const TYPE_SLUG = dict({ Drift: "drift", Skade: "skade", Garanti: "garanti", Eftersyn: "eftersyn" });
 const tyClass = t => TYPE_SLUG[t] ? `ty ty-${TYPE_SLUG[t]}` : "";
 // Report documentation is required for every case type except these
 const NO_ANM_DOC = ["Skade", "Garanti", "Eftersyn"];
@@ -210,7 +212,7 @@ const NO_ANM_DOC = ["Skade", "Garanti", "Eftersyn"];
 const NO_REPORT_TYPES = ["Eftersyn", "Garanti"];
 const ANMELDERE = ["Vejmyndighed", "Politi", "OCC", "Bygherre", "Andet"];
 const SIEMENS = ["Ja", "Nej", "OCC ved det ikke"];
-const STATUS = { igang: "I gang hos ITS", afventer: "Til kontrol", retur: "Retur til ITS", godkendt: "Godkendt", delvis: "Delvist godkendt", afvist: "Afvist" };
+const STATUS = dict({ igang: "I gang hos ITS", afventer: "Til kontrol", retur: "Retur til ITS", godkendt: "Godkendt", delvis: "Delvist godkendt", afvist: "Afvist" });
 const DONE = ["godkendt", "delvis", "afvist"];
 const LEV = "ITS Teknik", BYG = "Bygherre";
 
@@ -242,7 +244,7 @@ const KOMPONENTTYPER = [
   { id: "radar", navn: "Radardetektor", gruppe: "Detektorer", levetid: 10, poster: ["x.5.3.40"], sn: true },
   { id: "led", navn: "Signalenhed (LED)", gruppe: "Signalhoveder", levetid: 10, poster: ["x.5.3.34"], del: true },
 ].map(t => ({ ...t, garanti: t.levetid ? t.levetid * 12 : 24, vaerdi: POST[t.poster[0]].pris }));
-const KTYPE = Object.fromEntries(KOMPONENTTYPER.map(t => [t.id, t]));
+const KTYPE = dict(Object.fromEntries(KOMPONENTTYPER.map(t => [t.id, t])));
 const POST_KTYPE = Object.fromEntries(KOMPONENTTYPER.flatMap(t => t.poster.map(p => [p, t.id])));
 // LED units in each kind of signal head; each unit is tracked as its own component
 const ENHEDER = { h3: ["R", "Y", "G"], h3pil: ["R", "Y", "G"], h1pil: ["G"], hfod: ["R", "G"], hcyk: ["R", "Y", "G"], hbus: ["R", "Y", "G"] };
@@ -340,7 +342,7 @@ const FEJLKATALOG = [
   ["X-04", "Tværgående", "Fejl med påvirkning af letbaneprioritering", "", ["Letbanens anmeldelse og prioritering virker igen", "Signalforløbet svarer til godkendt grundlag"], ""],
 ].map(([id, omraade, situation, klasser, checks, tip, enOmr, enSit]) => ({ id, omraade, situation, klasser: klasser ? klasser.split(" ") : [], checks: [...checks, DOKPUNKT], tip,
   en: enSit ? { omraade: enOmr, situation: enSit } : null, kunTilsyn: !klasser }));
-const FEJL = Object.fromEntries(FEJLKATALOG.map(f => [f.id, f]));
+const FEJL = dict(Object.fromEntries(FEJLKATALOG.map(f => [f.id, f])));
 // Cases and reports store { id, omraade, situation }; older data stored the English Appendix A text
 function normFejl(f) {
   if (!f) return null;
@@ -1166,6 +1168,20 @@ function svarIndsigelse(fakt, f, d, who, cases, newId) {
   }
   return { kredit };
 }
+// What a road authority receives of its own sent invoice: amounts, dates and the answers to its objections,
+// but not HL's internal history, reminder notes or the names of HL's staff
+function publicFaktura(f) {
+  const t = x => x || "";
+  return { pub: true, id: f.id, nr: f.nr, type: f.type, myndighed: f.myndighed, maaned: f.maaned, status: f.status, rev: f.rev, dannet: f.dannet,
+    linjer: f.linjer, momsSats: f.momsSats, ...(typeof f.momsFast === "number" ? { momsFast: f.momsFast } : {}), forfald: f.forfald, kreditFor: f.kreditFor,
+    kreditSum: f.kreditSum || 0, tilbage: f.tilbage || 0, ...(f.kreditKladde ? { kreditKladde: f.kreditKladde, kreditSager: f.kreditSager } : {}), stamdata: null,
+    sendt: f.sendt ? { dato: f.sendt.dato, fakturanr: f.sendt.fakturanr, tid: t(f.sendt.tid) } : null,
+    betalinger: (f.betalinger || []).map(b => ({ dato: b.dato, beloeb: b.beloeb, ...(b.kredit ? { kredit: b.kredit } : {}), tid: t(b.tid) })),
+    rykkere: (f.rykkere || []).map(r => ({ dato: r.dato, tid: t(r.tid) })),
+    indsigelser: (f.indsigelser || []).map(i => ({ sag: i.sag, sagsnr: i.sagsnr, tekst: i.tekst, af: i.af, tid: i.tid,
+      svar: i.svar ? { udfald: i.svar.udfald, tekst: i.svar.tekst, tid: i.svar.tid, ...(i.svar.forfald ? { forfald: i.svar.forfald } : {}) } : null })),
+    historik: [] };
+}
 // Approved cases not on any invoice yet: they go on next month's draft
 const ikkeFaktureret = (fakt, cases) => cases.filter(c => fakturerbar(c, fakt) && linjeSum(fakt, c.id) === 0).map(c => ({ ...fakLinje(c), myndighed: myndighed(c.anlaeg), maaned: fakMaaned(c) }));
 const forfaldenDage = (f, idag = today()) => fakturaStatus(f, idag) === "forfalden" ? dayNo(idag) - dayNo(f.forfald) : 0;
@@ -1331,7 +1347,7 @@ const api = {
   FEJLKATALOG, FEJL, normFejl, initReport, OMRAADER, OMRAADER_TILSYN, fejlOpslag, klasseNavn, frist, responsTid, fmtMin, isStamp, isTime, dkStamp, arbejdsdag, vinduet,
   KATEGORIER, EFTERSYN_POSTER, TEGNINGER, kildeFor, KOMPONENTTYPER, KTYPE, POST_KTYPE, AARSAGER, GARANTI_AARSAGER, grundbestand, idriftsat, register, aktive, underGaranti, addMonths, monthsBetween, fmtAge,
   runChecks, worst, missingFields, HL_MYN, egenMyndighed, eftersynStatus, responsUr, godkendtTid, stampMin, FAKTURA, FAKTURA_STATUS, MAANEDER, maanedNavn, fakturerbar, linjeSum, fakturaTotal, fakturaStatus, danKladder, fakturaVedFortryd,
-  sendFaktura, registrerBetaling, omtvistet, syncKredit, pause, r2, reportProblems, sidsteForfald, kanIndsigelse, INDSIGELSE_SVARFRIST, gyldigDato, antalProblem, HELE_ENHEDER, MAKS_ANTAL, NO_REPORT_TYPES, egenReport, registrerRykker, indsigelse, svarIndsigelse, normStam, eanOk, cvrOk, seedFakturaer, seedStamdata, addDays, ikkeFaktureret, forfaldenDage, fakNoegletal, MYNDIGHEDER, publicCase, caseFields, draftProblem, submitCase, resubmitCase, decideCase, markSheet,
+  sendFaktura, registrerBetaling, omtvistet, syncKredit, pause, r2, reportProblems, publicFaktura, sidsteForfald, kanIndsigelse, INDSIGELSE_SVARFRIST, gyldigDato, antalProblem, HELE_ENHEDER, MAKS_ANTAL, NO_REPORT_TYPES, egenReport, registrerRykker, indsigelse, svarIndsigelse, normStam, eanOk, cvrOk, seedFakturaer, seedStamdata, addDays, ikkeFaktureret, forfaldenDage, fakNoegletal, MYNDIGHEDER, publicCase, caseFields, draftProblem, submitCase, resubmitCase, decideCase, markSheet,
   POSTTEKST, EJER, FILTYPER, DOKKRAV, dokKrav, mastAntal, MALING_KOMMUNER, INDEHOLDT, ENHEDER, FARVE, udskiftet, masterFor, allFiles, lineDok,
   createCase, updateCase, saveProblem, nextSagsnr,
   METODER, AFV_STATUS, CHECK_STATUS, ALLE_KLASSER, tilsynTider, tilsynFrister, tilsynResultat, tilsynHarAfv, tilsynAaben, tilsynAfvigelser, nytTilsynNr, saveTilsyn, SEED_TILSYN, withReport, HL, reportProblem, createReport, openReport, publicReport, SEED_REPORTS,
