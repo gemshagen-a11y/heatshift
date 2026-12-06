@@ -729,7 +729,7 @@ function publicCase(c) {
   const linjer = c.linjer.filter(l => !l.afvist).map(l => ({ post: l.post, antal: l.gAntal ?? l.antal, pris: l.pris, afvist: false, gAntal: null, komm: "", dok: l.dok || {}, filer: l.filer || {} }));
   const afgjort = c.log.filter(e => e.fra === BYG && /odkendt/.test(e.handling)).pop()?.tid || "";
   return { pub: true, id: c.id, sagsnr: c.sagsnr, anlaeg: c.anlaeg, dato: c.dato, tid: c.tid, type: c.type, tekniker: c.tekniker,
-    anmelder: { type: c.anmelder.type, navn: c.anmelder.navn, ref: c.anmelder.ref }, anmeldelse: c.anmeldelse, arbejde: c.arbejde,
+    anmelder: { type: c.anmelder.type, navn: c.anmelder.navn, ref: c.anmelder.ref }, anmeldelse: c.anmeldelse, arbejde: c.arbejde, anm: c.anm || null, fejl: c.fejl || null,
     anmFiler: (c.anmFiler || []).slice(), filer: c.filer.slice(), linjer, status: "godkendt", afgjort, log: [] };
 }
 // ---------- WORKFLOW ----------
@@ -848,16 +848,22 @@ function initReport(r) { r.fejl = normFejl(r.fejl); r.filer = fileList(r.filer);
 // Road authorities and the Employer report faults in AAMS. The registration time is the system's own,
 // so response times start from a time ITS cannot change.
 const HL = "Hovedstadens Letbane";
-function reportProblem(d, who) {
-  if (!ANL[d.anlaeg]) return "Vælg krydset.";
-  if (who.role === "myn" && !egenMyndighed(d.anlaeg, who.myndighed)) return "Du kan kun melde fejl på kryds under din egen myndighed.";
-  if (!normFejl(d.fejl) || FEJL[normFejl(d.fejl).id].kunTilsyn) return "Vælg anlægsdel og fejltype.";
-  if (!isStamp(d.observeret)) return "Angiv hvornår fejlen blev observeret.";
-  if (stampMin(d.observeret) > stampMin(nowStamp())) return "Tidspunktet for observationen ligger i fremtiden.";
-  if (!str(d.beskrivelse, 4000)) return "Beskriv fejlen.";
-  if (!str(d.kontakt?.navn)) return "Skriv dit navn.";
-  return null;
+// every problem with a fault report, each with the field it belongs to
+function reportProblems(d, who) {
+  const p = [], add = (id, msg) => p.push({ id, msg });
+  if (!ANL[d.anlaeg]) add("r-anl", "Vælg krydset.");
+  else if (who.role === "myn" && !egenMyndighed(d.anlaeg, who.myndighed)) add("r-anl", "Du kan kun melde fejl på kryds under din egen myndighed.");
+  if (!d.fejl?.omraade) add("r-omr", "Vælg anlægsdel.");
+  else if (!normFejl(d.fejl) || FEJL[normFejl(d.fejl).id].kunTilsyn) add("r-sit", "Vælg fejltype.");
+  if (!isStamp(d.observeret)) add("r-obs-d", "Skriv dato (dd.mm.åååå) og klokkeslæt (tt:mm).");
+  else if (stampMin(d.observeret) > stampMin(nowStamp())) add("r-obs-d", "Tidspunktet ligger i fremtiden.");
+  else if (d.observeret.slice(0, 10) < addDays(today(), -365)) add("r-obs-d", "Tidspunktet ligger mere end et år tilbage.");
+  if (!str(d.beskrivelse, 4000)) add("r-bes", "Beskriv fejlen.");
+  if (!str(d.kontakt?.navn)) add("r-navn", "Skriv dit navn.");
+  if (str(d.kontakt?.tlf, 30) && !/^\+?[\d\s()-]{6,}$/.test(str(d.kontakt.tlf, 30))) add("r-tlf", "Skriv et gyldigt telefonnummer, eller lad feltet stå tomt.");
+  return p;
 }
+const reportProblem = (d, who) => reportProblems(d, who)[0]?.msg || null;
 function createReport(all, d, who, id) {
   const err = reportProblem(d, who);
   if (err) return { error: err };
@@ -879,7 +885,7 @@ const egenReport = (r, m) => (r.anmelder?.type === "Vejmyndighed" && r.anmelder.
 // of the case until it is approved. c: the case made from the report, if any.
 const publicReport = (r, c) => ({ pub: true, id: r.id, nr: r.nr, tid: r.tid, anlaeg: r.anlaeg, lokalitet: r.lokalitet, fejl: r.fejl, observeret: r.observeret,
   beskrivelse: r.beskrivelse, kontakt: r.kontakt, anmelder: r.anmelder, filer: r.filer,
-  fremdrift: r.sag ? "sag" : r.aabnet ? "aabnet" : "modtaget", aabnetTid: r.aabnet?.tid || "",
+  fremdrift: r.sag ? (c && isApproved(c) ? "afsluttet" : "sag") : r.aabnet ? "aabnet" : "modtaget", aabnetTid: r.aabnet?.tid || "",
   ...(c && isApproved(c) ? { sag: c.id, sagsnr: c.sagsnr } : {}) });
 // p: { action: approve | retur | reject | undo, lines: [{ acc, qty, why }], msg, files }
 function decideCase(c, p) {
@@ -1325,7 +1331,7 @@ const api = {
   FEJLKATALOG, FEJL, normFejl, initReport, OMRAADER, OMRAADER_TILSYN, fejlOpslag, klasseNavn, frist, responsTid, fmtMin, isStamp, isTime, dkStamp, arbejdsdag, vinduet,
   KATEGORIER, EFTERSYN_POSTER, TEGNINGER, kildeFor, KOMPONENTTYPER, KTYPE, POST_KTYPE, AARSAGER, GARANTI_AARSAGER, grundbestand, idriftsat, register, aktive, underGaranti, addMonths, monthsBetween, fmtAge,
   runChecks, worst, missingFields, HL_MYN, egenMyndighed, eftersynStatus, responsUr, godkendtTid, stampMin, FAKTURA, FAKTURA_STATUS, MAANEDER, maanedNavn, fakturerbar, linjeSum, fakturaTotal, fakturaStatus, danKladder, fakturaVedFortryd,
-  sendFaktura, registrerBetaling, omtvistet, syncKredit, pause, r2, sidsteForfald, kanIndsigelse, INDSIGELSE_SVARFRIST, gyldigDato, antalProblem, HELE_ENHEDER, MAKS_ANTAL, NO_REPORT_TYPES, egenReport, registrerRykker, indsigelse, svarIndsigelse, normStam, eanOk, cvrOk, seedFakturaer, seedStamdata, addDays, ikkeFaktureret, forfaldenDage, fakNoegletal, MYNDIGHEDER, publicCase, caseFields, draftProblem, submitCase, resubmitCase, decideCase, markSheet,
+  sendFaktura, registrerBetaling, omtvistet, syncKredit, pause, r2, reportProblems, sidsteForfald, kanIndsigelse, INDSIGELSE_SVARFRIST, gyldigDato, antalProblem, HELE_ENHEDER, MAKS_ANTAL, NO_REPORT_TYPES, egenReport, registrerRykker, indsigelse, svarIndsigelse, normStam, eanOk, cvrOk, seedFakturaer, seedStamdata, addDays, ikkeFaktureret, forfaldenDage, fakNoegletal, MYNDIGHEDER, publicCase, caseFields, draftProblem, submitCase, resubmitCase, decideCase, markSheet,
   POSTTEKST, EJER, FILTYPER, DOKKRAV, dokKrav, mastAntal, MALING_KOMMUNER, INDEHOLDT, ENHEDER, FARVE, udskiftet, masterFor, allFiles, lineDok,
   createCase, updateCase, saveProblem, nextSagsnr,
   METODER, AFV_STATUS, CHECK_STATUS, ALLE_KLASSER, tilsynTider, tilsynFrister, tilsynResultat, tilsynHarAfv, tilsynAaben, tilsynAfvigelser, nytTilsynNr, saveTilsyn, SEED_TILSYN, withReport, HL, reportProblem, createReport, openReport, publicReport, SEED_REPORTS,

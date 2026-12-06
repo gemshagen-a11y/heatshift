@@ -79,7 +79,7 @@ const store = {
   },
   // Fault reports from road authorities and the Employer
   async createReport(d) {
-    await uploadFiles(d.filer);
+    await kladdeKlar(d); await uploadFiles(d.filer);
     const draft = { ...d, filer: plainFiles(d.filer) };
     if (this.mode === "local") { const r = this.local(createReport(reports, draft, { role: state.role, myndighed: state.myn }, "r" + Date.now())); reports.push(r); save(); return r; }
     const j = await api("POST", "api/reports", { draft }); await this.load(); return reports.find(r => r.id === j.id);
@@ -192,7 +192,7 @@ function render() {
   mb.hidden = srv || state.role !== "myn";
   if (!mb.hidden) {
     mb.innerHTML = `<select id="myn" aria-label="Vejmyndighed">${MYNDIGHEDER.map(m => `<option ${m === state.myn ? "selected" : ""}>${esc(m)}</option>`).join("")}</select>`;
-    document.getElementById("myn").addEventListener("change", e => { state.myn = e.target.value; state.fsel = null; state.msel = null; state.rsel = null; state.rdraft = null; state.mf = newFilter(["godkendt"]); render(); });
+    document.getElementById("myn").addEventListener("change", e => { state.myn = e.target.value; state.fsel = null; state.msel = null; state.rsel = null; state.rdraft = null; state.rq = ""; state.rbanner = null; hideToast(); state.mf = newFilter(["godkendt"]); render(); });
   }
   ({ kontrol: renderKontrol, lev: renderLev, myn: renderMyn, okonomi: renderOkonomi })[state.role]();
   labelTables(app); saveUi();
@@ -237,10 +237,13 @@ function pathHtml(c) {
 function detailsHtml(c) {
   const a = ANL[c.anlaeg] || { navn: "", kommune: "" };
   const f = (label, value, wide) => `<div class="${wide ? "wide" : ""}"><dt>${label}</dt><dd>${value || "–"}</dd></div>`;
-  const r = c.anm && !c.pub ? reports.find(x => x.id === c.anm) : null;
+  // a road authority sees the fault report only when it is its own
+  const r = c.anm ? (c.pub ? myReports() : reports).find(x => x.id === c.anm) : null, nf = c.pub ? normFejl(c.fejl) : null;
   const anm = c.type === "Eftersyn" ? "" : `<h3 class="sec-title">Anmeldelse</h3>
     <dl class="fields">
       ${c.anm && !c.pub ? f("Fejlmelding i AAMS", `${r ? `<b>${esc(r.nr)}</b>${r.lokalitet ? `, ${esc(r.lokalitet)}` : ""}` : "Ja"}`) : ""}
+      ${c.pub && r ? f("Jeres fejlmelding", `<button class="btn link" style="padding:0" data-mrep="${esc(r.id)}">${esc(r.nr)}</button>`) : ""}
+      ${nf ? f("Fejltype", `${esc(nf.id)} · ${esc(nf.situation)}`) : ""}
       ${f("Anmeldt af", esc(c.anmelder.type))}${f("Navn og evt. afdeling", esc(c.anmelder.navn))}
       ${c.anm ? "" : f("Anmelders reference", esc(c.anmelder.ref))}
       ${c.anmelder.type === "OCC" && !c.pub ? f("Meldt til Siemens Customer Support", esc(c.anmelder.siemens) + (c.anmelder.siemensRef ? ` (${esc(c.anmelder.siemensRef)})` : "")) : ""}
@@ -275,7 +278,7 @@ const stampDiff = (a, b) => { const m = st => { const [d, t] = st.split(" "); co
 const responsKort = c => { const rt = responsTid(c); if (!rt || !rt.respFrist || rt.respons == null) return "–"; return `${fmtMin(rt.respons)}${rt.respSent > 0 ? ` <span class="dev${rt.aftale ? " warn" : ""}">⚠ ${fmtMin(rt.respSent)} for sent</span>` : " ✓"}`; };
 
 function docsHtml(c) {
-  const anm = c.anmFiler || [], r = c.anm ? reports.find(x => x.id === c.anm) : null;
+  const anm = c.anmFiler || [], r = c.anm ? (c.pub ? myReports() : reports).find(x => x.id === c.anm) : null;
   const anmDoc = c.anm ? `<h3 class="sec-title">Fejlmelding${r ? ` ${esc(r.nr)}` : ""}</h3>${filesHtml([...(r?.filer || []), ...anm]) || `<p class="hint" style="margin:0">Fejlmeldingen har ingen filer.</p>`}`
     : c.type === "Eftersyn" ? "" : `<h3 class="sec-title">Dokumentation for anmeldelsen (${anm.length})</h3>
     ${filesHtml(anm) || `<p class="hint" style="margin:0">${NO_ANM_DOC.includes(c.type) ? "Ikke påkrævet ved " + c.type.toLowerCase() + "." : "Ingen filer."}</p>`}`;
@@ -979,7 +982,7 @@ function storedDraft(id) {
 // Leaving the page with unsaved work asks first (the browser's own question)
 window.addEventListener("beforeunload", e => {
   const dec = Object.values(state.dec || {}).some(d => d.msg?.trim() || d.why?.some(w => w.trim()));
-  if ((draft && draftDirty) || dec) { e.preventDefault(); e.returnValue = ""; }
+  if ((draft && draftDirty) || dec || (state.rdraft && rdraftHas(state.rdraft) && document.getElementById("rform"))) { e.preventDefault(); e.returnValue = ""; }
 });
 function renderLev() {
   dropStaleEdit();
@@ -2515,7 +2518,7 @@ const nowLocal = nowStamp;
 const klasseKort = f => { const x = fejlOpslag(f, "12:00"); return x ? x.klasser.map(k => klasseNavn(k).replace(/^Klasse \d · /, "")).join(" / ") : ""; };
 const anmStatus = r => r.sag ? `<span class="pill ok">Sag ${esc(r.sagsnr || "")}</span>` : r.aabnet ? `<span class="pill">Åbnet ${dkStamp(r.aabnet.tid)}</span>` : `<span class="pill info">Ikke åbnet</span>`;
 // what a road authority sees of its report's progress at ITS
-const FREMDRIFT = { modtaget: ["Modtaget", "info"], aabnet: ["Åbnet af ITS", ""], sag: ["Sag oprettet", "ok"] };
+const FREMDRIFT = { modtaget: ["Modtaget", "info"], aabnet: ["Åbnet af ITS", ""], sag: ["Sag oprettet", "info"], afsluttet: ["Afsluttet", "ok"] };
 const fremdriftPill = r => { const [l, c] = FREMDRIFT[r.fremdrift || (r.sag ? "sag" : r.aabnet ? "aabnet" : "modtaget")]; return `<span class="pill ${c}">${l}</span>`; };
 function myReports() {
   if (state.role !== "myn") return reports;
@@ -2542,11 +2545,14 @@ function renderReports(body, role) {
       : [esc(r.nr), dkStamp(r.tid), `${esc(r.anmelder.org)}<br><small class="hint">${esc(r.kontakt.navn)}</small>`, kryds(r), fejl(r), anmStatus(r), urHtml(r)];
     return `<tr class="anl-row${role === "lev" && !r.aabnet ? " unread" : ""}" data-rpick="${esc(r.id)}" tabindex="0">${cells.map((x, i) => `<td${i === 0 ? ' class="id"' : ""}>${x}</td>`).join("")}</tr>`; };
   const nyKnap = role === "kontrol" ? `<button class="btn primary" id="r-ny">Meld en fejl</button>` : pub ? `<button class="btn primary" id="r-ny">Meld en fejl</button>` : "";
+  // after sending: a steady confirmation at the top of the list instead of a toast that disappears
+  const sendt = state.rbanner ? `<div class="note ok-note" role="status" style="margin:0 0 12px"><b>${esc(state.rbanner.nr)} er sendt.</b> ITS Teknik har fået fejlmeldingen. Du kan følge den her.</div>` : "";
   body.innerHTML = `
-    ${pageHead(pub ? "Fejlmeldinger" : role === "lev" ? "Fejlmeldinger" : "Fejlmeldinger", { sub: pub ? `Meldt af ${esc(state.myn)}` : `${list.length} ${list.length === 1 ? "fejlmelding" : "fejlmeldinger"}`, act: nyKnap })}
+    ${pageHead("Fejlmeldinger", { sub: pub ? `Meldt af ${esc(state.myn)}` : `${list.length} ${list.length === 1 ? "fejlmelding" : "fejlmeldinger"}`, act: nyKnap })}${sendt}
     <section class="card"><div class="card-h"><input type="search" id="r-q" placeholder="Søg fejlmelding, kryds eller tekst" value="${esc(state.rq)}" aria-label="Søg i fejlmeldinger" style="max-width:320px"></div>
       <div class="tbl-wrap"><table class="rtbl rt"><thead><tr>${head.map(h => `<th>${h}</th>`).join("")}</tr></thead>
-      <tbody>${list.map(row).join("") || `<tr><td colspan="${head.length}" class="empty">${pub ? "I har ikke meldt nogen fejl endnu." : "Ingen fejlmeldinger."}</td></tr>`}</tbody></table></div></section>`;
+      <tbody>${list.map(row).join("") || `<tr><td colspan="${head.length}" class="empty">${q ? "Ingen fejlmeldinger matcher søgningen." : pub ? "I har ikke meldt nogen fejl endnu." : "Ingen fejlmeldinger."}</td></tr>`}</tbody></table></div></section>`;
+  state.rbanner = null;
   const qi = document.getElementById("r-q");
   qi.addEventListener("input", () => { state.rq = qi.value; renderReports(body, role); const n = document.getElementById("r-q"); n.focus(); n.setSelectionRange(n.value.length, n.value.length); });
   document.getElementById("r-ny")?.addEventListener("click", () => { if (pub) state.mtab = "ny"; else state.rview = "ny"; render(); window.scrollTo(0, 0); });
@@ -2595,51 +2601,75 @@ function renderReport(body, role, sel) {
   bindJumps(body);
 }
 // Form for a new fault report. Road authorities can only pick their own junctions.
+// Mostly used on a phone at the junction: what is typed and picked is kept on the device until it is sent,
+// every problem is shown at its own field, and the first one gets the focus.
+const RKEY = role => `signalservice-fejlmelding-${store.user?.username || "lokal"}-${role}${role === "myn" ? "-" + state.myn : ""}`;
+const nyRdraft = () => ({ anlaeg: "", lokalitet: "", fejl: null, observeret: nowLocal(), beskrivelse: "", kontakt: { navn: store.user?.name || "", tlf: "" }, filer: [], err: "", fejlListe: [], tried: false });
+function gemRdraft(role, d) { try { localStorage.setItem(RKEY(role), JSON.stringify({ ...d, filer: plainFiles(d.filer), err: "", fejlListe: [], tried: false })); } catch (e) {} }
+function hentRdraft(role) { try { const j = JSON.parse(localStorage.getItem(RKEY(role)) || "null"); return j && typeof j === "object" && j.kontakt ? { ...nyRdraft(), ...j } : null; } catch (e) { return null; } }
+function sletRdraft(role, d) { if (d) rydKladdeFiler(d); try { localStorage.removeItem(RKEY(role)); } catch (e) {} }
+const rdraftHas = d => !!(d && (d.beskrivelse?.trim() || d.lokalitet?.trim() || d.filer?.length));
 function renderReportForm(body, role) {
-  const d = state.rdraft ||= { anlaeg: "", lokalitet: "", fejl: null, observeret: nowLocal(), beskrivelse: "", kontakt: { navn: store.user?.name || "", tlf: "" }, filer: [], err: "" };
+  if (!state.rdraft) { state.rdraft = hentRdraft(role) || nyRdraft(); hentKladdeFiler(state.rdraft).then(n => { if (n && document.getElementById("rform")) renderReportForm(body, role); }); }
+  const d = state.rdraft;
   const egne = role === "myn" ? ANLAEG.filter(a => egenMyndighed(a.kode, state.myn)) : ANLAEG;
   const org = role === "myn" ? state.myn : HL;
   const sit = d.fejl?.omraade ? FEJLKATALOG.filter(f => f.omraade === d.fejl.omraade && !f.kunTilsyn) : [];
   const rt = d.fejl?.id ? FEJL[d.fejl.id] : null;
+  const fe = id => (d.fejlListe || []).find(x => x.id === id)?.msg;
+  const inv = id => fe(id) ? "invalid" : "";
+  const msg = id => fe(id) ? `<div class="ferr">${esc(fe(id))}</div>` : "";
   body.innerHTML = `
     ${pageHead("Meld en fejl til ITS Teknik", { crumbs: [["Fejlmeldinger", "liste"], ["", ""]], sub: role === "kontrol" ? `Meldes som ${esc(org)}` : "" })}
     <form class="form card" id="rform" novalidate style="padding:16px;max-width:880px">
       <div class="fgrid">
-        <div class="field"><label for="r-anl">Kryds <span class="req">*</span></label><select id="r-anl"><option value="">Vælg kryds…</option>${[...new Set(egne.map(a => a.kommune))].map(k => `<optgroup label="${esc(k)}">${egne.filter(a => a.kommune === k).map(a => `<option value="${esc(a.kode)}" ${a.kode === d.anlaeg ? "selected" : ""}>${esc(a.kode)} – ${esc(a.navn)}</option>`).join("")}</optgroup>`).join("")}</select></div>
-        <div class="field"><label for="r-lok">Lokalitet i krydset</label><input type="text" id="r-lok" maxlength="200" value="${esc(d.lokalitet)}" placeholder="Fx fodgængerovergangen, nordlig side"><span class="hint">${d.anlaeg ? esc(ANL[d.anlaeg].navn) : ""}</span></div>
-        <div class="field"><label for="r-omr">Anlægsdel <span class="req">*</span></label><select id="r-omr"><option value="">Vælg…</option>${OMRAADER.map(o => `<option ${o === d.fejl?.omraade ? "selected" : ""}>${esc(o)}</option>`).join("")}</select></div>
-        <div class="field wide"><label for="r-sit">Fejltype <span class="req">*</span></label><select id="r-sit" ${d.fejl?.omraade ? "" : "disabled"}><option value="">${d.fejl?.omraade ? "Vælg…" : "Vælg anlægsdel først"}</option>${sit.map(f => `<option value="${f.id}" ${f.id === d.fejl?.id ? "selected" : ""}>${f.id} · ${esc(f.situation)}</option>`).join("")}</select></div>
+        <div class="field"><label for="r-anl">Kryds <span class="req">*</span></label><select id="r-anl" class="${inv("r-anl")}"><option value="">Vælg kryds…</option>${[...new Set(egne.map(a => a.kommune))].map(k => `<optgroup label="${esc(k)}">${egne.filter(a => a.kommune === k).map(a => `<option value="${esc(a.kode)}" ${a.kode === d.anlaeg ? "selected" : ""}>${esc(a.kode)} – ${esc(a.navn)}</option>`).join("")}</optgroup>`).join("")}</select>${msg("r-anl")}</div>
+        <div class="field"><label for="r-lok">Lokalitet i krydset</label><input type="text" id="r-lok" maxlength="200" value="${esc(d.lokalitet)}" placeholder="Fx fodgængerovergangen, nordlig side"></div>
+        <div class="field"><label for="r-omr">Anlægsdel <span class="req">*</span></label><select id="r-omr" class="${inv("r-omr")}"><option value="">Vælg…</option>${OMRAADER.map(o => `<option ${o === d.fejl?.omraade ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>${msg("r-omr")}</div>
+        <div class="field wide"><label for="r-sit">Fejltype <span class="req">*</span></label><select id="r-sit" class="${inv("r-sit")}" ${d.fejl?.omraade ? "" : "disabled"}><option value="">${d.fejl?.omraade ? "Vælg…" : "Vælg anlægsdel først"}</option>${sit.map(f => `<option value="${f.id}" ${f.id === d.fejl?.id ? "selected" : ""}>${f.id} · ${esc(f.situation)}</option>`).join("")}</select>${msg("r-sit")}</div>
         ${rt ? `<div class="field wide"><span class="hint">${rt.klasser.map(klasseNavn).join(" eller ")}</span></div>` : ""}
-        <div class="field"><label for="r-obs-d">Fejlen observeret <span class="req">*</span></label>${dt24("r-obs", d.observeret)}</div>
-        <div class="field"><label for="r-navn">Dit navn og evt. afdeling <span class="req">*</span></label><input type="text" id="r-navn" maxlength="200" value="${esc(d.kontakt.navn)}"></div>
-        <div class="field"><label for="r-tlf">Telefon</label><input type="tel" id="r-tlf" maxlength="30" value="${esc(d.kontakt.tlf)}"></div>
-        <div class="field wide"><label for="r-bes">Beskrivelse af fejlen <span class="req">*</span></label><textarea id="r-bes" rows="3" maxlength="4000">${esc(d.beskrivelse)}</textarea></div>
-        <div class="field wide"><label for="r-filer">Fotos eller andre filer</label><label class="filebtn"><input type="file" id="r-filer" multiple><span>Vælg filer</span></label>${d.filer.length ? `<ul class="files">${d.filer.map((x, i) => `<li>${fileChip(x)} <button type="button" class="btn link" data-rdel="${i}" aria-label="Fjern ${esc(x.name)}" style="padding:0 2px">×</button></li>`).join("")}</ul>` : ""}</div>
+        <div class="field"><label for="r-obs-d">Fejlen observeret <span class="req">*</span></label>${dt24("r-obs", d.observeret)}${msg("r-obs-d")}</div>
+        <div class="field"><label for="r-navn">Dit navn og evt. afdeling <span class="req">*</span></label><input type="text" id="r-navn" class="${inv("r-navn")}" maxlength="150" autocomplete="name" value="${esc(d.kontakt.navn)}">${msg("r-navn")}</div>
+        <div class="field"><label for="r-tlf">Telefon</label><input type="tel" id="r-tlf" class="${inv("r-tlf")}" maxlength="30" autocomplete="tel" inputmode="tel" value="${esc(d.kontakt.tlf)}">${msg("r-tlf")}</div>
+        <div class="field wide"><label for="r-bes">Beskrivelse af fejlen <span class="req">*</span></label><textarea id="r-bes" class="${inv("r-bes")}" rows="3" maxlength="4000">${esc(d.beskrivelse)}</textarea>${msg("r-bes")}</div>
+        <div class="field wide"><label for="r-filer">Fotos eller andre filer</label><label class="filebtn"><input type="file" id="r-filer" multiple accept="${FIL_ACCEPT}"><span>Tag foto eller vælg filer</span></label>${d.filer.length ? `<ul class="files">${d.filer.map((x, i) => `<li>${fileChip(x)} <button type="button" class="btn link fdel" data-rdel="${i}" aria-label="Fjern ${esc(fileRef(x).name)}">×</button></li>`).join("")}</ul>` : ""}</div>
       </div>
       <div class="err" id="r-err" ${d.err ? "" : "hidden"} style="margin-top:10px">${esc(d.err)}</div>
-      <div class="row" style="margin-top:12px"><button type="submit" class="btn primary">Send fejlmelding</button><button type="button" class="btn" id="r-cancel">Annullér</button></div>
+      <div class="row" style="margin-top:12px"><button type="submit" class="btn primary" id="r-send">Send fejlmelding</button><button type="button" class="btn" id="r-cancel">Annullér</button></div>
     </form>`;
   const keep = () => { d.lokalitet = document.getElementById("r-lok").value; d.observeret = dtValue("r-obs"); d.kontakt.navn = document.getElementById("r-navn").value; d.kontakt.tlf = document.getElementById("r-tlf").value; d.beskrivelse = document.getElementById("r-bes").value; };
-  document.getElementById("r-anl").addEventListener("change", e => { keep(); d.anlaeg = e.target.value; renderReportForm(body, role); });
-  document.getElementById("r-omr").addEventListener("change", e => { keep(); d.fejl = e.target.value ? { omraade: e.target.value, id: "" } : null; renderReportForm(body, role); });
-  document.getElementById("r-sit").addEventListener("change", e => { keep(); d.fejl = { omraade: d.fejl.omraade, id: e.target.value, situation: FEJL[e.target.value]?.situation || "" }; renderReportForm(body, role); });
-  // the same file is not added twice
-  document.getElementById("r-filer").addEventListener("change", e => { keep(); [...e.target.files].forEach(f => { if (!d.filer.some(x => x.name === f.name && x.blob?.size === f.size)) d.filer.push({ id: null, name: f.name, blob: f }); }); renderReportForm(body, role); });
-  body.querySelectorAll("[data-rdel]").forEach(b => b.addEventListener("click", () => { keep(); d.filer.splice(+b.dataset.rdel, 1); renderReportForm(body, role); }));
+  const who = { role, myndighed: state.myn };
+  // after the first try, the marks follow the fields as they are corrected
+  const again = () => { if (d.tried) d.fejlListe = reportProblems(d, who); gemRdraft(role, d); renderReportForm(body, role); };
+  const form = document.getElementById("rform");
+  form.addEventListener("input", e => { if (e.target.type === "file") return; keep(); gemRdraft(role, d);
+    if (d.tried && e.target.id) { const før = (d.fejlListe || []).length; d.fejlListe = reportProblems(d, who); if (før !== d.fejlListe.length) { const id = e.target.id, pos = e.target.selectionStart; renderReportForm(body, role); const n = document.getElementById(id); n?.focus(); try { n?.setSelectionRange(pos, pos); } catch (x) {} } } });
+  document.getElementById("r-anl").addEventListener("change", e => { keep(); d.anlaeg = e.target.value; again(); });
+  document.getElementById("r-omr").addEventListener("change", e => { keep(); d.fejl = e.target.value ? { omraade: e.target.value, id: "" } : null; again(); });
+  document.getElementById("r-sit").addEventListener("change", e => { keep(); d.fejl = { omraade: d.fejl.omraade, id: e.target.value, situation: FEJL[e.target.value]?.situation || "" }; again(); });
+  document.getElementById("r-filer").addEventListener("change", e => { keep(); const files = [...e.target.files]; e.target.value = "";
+    const sb = document.getElementById("r-send"); sb.disabled = true; sb.textContent = "Behandler fotos …";
+    vaelgFiler(files, d.filer).then(({ ok, fejl }) => { d.filer.push(...ok); d.err = fejl.length ? fejl.join(". ") + "." : ""; again(); }); });
+  body.querySelectorAll("[data-rdel]").forEach(b => b.addEventListener("click", () => { keep(); const [x] = d.filer.splice(+b.dataset.rdel, 1); if (x?.kf) tDel("kladde", x.kf).catch(() => {}); again(); }));
   const back = () => { state.rdraft = null; state.rview = "liste"; if (role === "myn") state.mtab = "sendte"; render(); window.scrollTo(0, 0); };
-  document.getElementById("r-cancel").addEventListener("click", back);
-  bindCrumbs(body, back);
-  document.getElementById("rform").addEventListener("submit", async e => {
-    e.preventDefault(); keep();
-    const err = reportProblem(d, { role, myndighed: state.myn });
-    if (err) { d.err = err; return renderReportForm(body, role); }
-    const btn = e.submitter || document.querySelector("#rform button[type=submit]");
-    if (btn.disabled) return; btn.disabled = true;
+  document.getElementById("r-cancel").addEventListener("click", async () => { keep();
+    if (rdraftHas(d) && !await askConfirm("Annullér fejlmeldingen?", "Det, du har skrevet, og de valgte fotos bliver slettet.", "Annullér fejlmeldingen", "Bliv")) return;
+    sletRdraft(role, d); back(); });
+  // the crumb keeps what is typed; it is there again next time the form is opened
+  bindCrumbs(body, () => { keep(); gemRdraft(role, d); back(); });
+  form.addEventListener("submit", async e => {
+    e.preventDefault(); keep(); d.tried = true; d.err = "";
+    d.fejlListe = reportProblems(d, who);
+    if (d.fejlListe.length) { renderReportForm(body, role); const first = document.getElementById(d.fejlListe[0].id); first?.scrollIntoView({ block: "center" }); first?.focus({ preventScroll: true }); return; }
+    const btn = document.getElementById("r-send");
+    if (btn.disabled) return; btn.disabled = true; btn.textContent = d.filer.length ? "Sender fotos …" : "Sender …";
     try {
       const r = await store.createReport(d);
-      state.rdraft = null; state.rview = "liste"; state.rsel = r.id;
+      sletRdraft(role, d);
+      state.rdraft = null; state.rview = "liste"; state.rsel = null;
       if (role === "myn") state.mtab = "sendte";
-      state.rsel = null; toast(`Fejlmelding ${r.nr} er sendt til ITS Teknik`); render(); window.scrollTo(0, 0);
+      state.rbanner = { nr: r.nr, id: r.id };
+      render(); window.scrollTo(0, 0);
     } catch (x) { d.err = x.message; renderReportForm(body, role); }
   });
 }
@@ -2684,6 +2714,7 @@ function renderMyn() {
   pane.bind(app, () => render(), "mdetail");
   bindRtabs(app);
   app.querySelectorAll("[data-mfak]").forEach(b => b.addEventListener("click", () => { state.mtab = "okonomi"; state.fsel = b.dataset.mfak; render(); window.scrollTo(0, 0); }));
+  app.querySelectorAll("[data-mrep]").forEach(b => b.addEventListener("click", () => { state.mtab = "sendte"; state.rsel = b.dataset.mrep; render(); window.scrollTo(0, 0); }));
 }
 
 // ---------- SERVER: LOGIN AND AUDIT LOG ----------
