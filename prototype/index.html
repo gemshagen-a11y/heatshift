@@ -178,7 +178,7 @@ h1, h2, h3 { text-wrap: balance; }
 .fields dd { margin: 2px 0 0; min-height: 20px; overflow-wrap: anywhere; white-space: pre-wrap; }
 /* the record sits beside the list: it goes to one column by the space it has, with the decision first */
 @container (max-width: 980px) { .record { grid-template-columns: minmax(0, 1fr); } .rec-side { position: static; order: -1; } .record > .full { order: -2; } }
-@media (max-width: 1100px) { .record { grid-template-columns: minmax(0, 1fr); } .rec-side { position: static; } }
+@media (max-width: 1100px) { .record { grid-template-columns: minmax(0, 1fr); } .rec-side { position: static; } .record.fak .rec-side { order: -1; } }
 @media (max-width: 900px) { .console { grid-template-columns: minmax(0, 1fr); } .listpane { position: static; max-height: 55vh; } }
 @media (max-width: 700px) { .fields { grid-template-columns: minmax(0, 1fr); } .hl { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; } .path { overflow-x: auto; } .path li { flex: 0 0 auto; padding-right: 14px; font-size: 12px; }
   /* phone: the header scrolls away instead of covering a third of the screen; the role buttons scroll sideways */

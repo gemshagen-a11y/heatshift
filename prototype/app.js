@@ -2078,7 +2078,7 @@ function renderFaktura(body, f, back) {
   const indTag = (i, sag) => (f.kreditSager || []).includes(sag) && !k ? `<span class="pill">Krediteres</span>` : !i ? "" : !i.svar ? `<span class="pill warn">Indsigelse åben</span>` : i.svar.udfald === "krediteres" ? `<span class="pill">Krediteret</span>` : `<span class="pill">Fastholdt</span>`;
   // a case is credited when its net is zero, or when a credit note for it is on the way (kreditSager)
   const krediteret = sag => linjeSum(myn ? mineFakturaer() : fakturaer, sag) <= 0 || (f.kreditSager || []).includes(sag);
-  const kanInd = myn && !k && sendt;
+  const kanInd = myn && !k && sendt && f.linjer.some(l => kanIndsigelse(f, l.sag, TODAY));
   const st = fakturaStatus(f, TODAY);
   const kredit = fakturaer.filter(x => x.kreditFor === f.nr && (!myn || x.status !== "kladde"));
   const sg = k ? "−" : "", ekstra = kanInd || f.indsigelser.length;
@@ -2087,7 +2087,7 @@ function renderFaktura(body, f, back) {
     <tbody>${f.linjer.map(l => { const c = caseOf(l.sag), i = indOf(l.sag);
       return `<tr><td class="id">${c ? `<button class="btn link" style="padding:0" data-goto="${esc(c.id)}">${esc(l.sagsnr)}</button>` : mynSag(l.sag) ? `<button class="btn link" style="padding:0" data-msag="${esc(l.sag)}">${esc(l.sagsnr)}</button>` : esc(l.sagsnr)}</td><td><b>${esc(l.anlaeg)}</b> ${esc(ANL[l.anlaeg]?.navn || "")}</td>
         <td><span class="tag ${tyClass(l.type)}">${esc(l.type)}</span></td><td class="num">${dk(l.dato)}</td><td class="num">${dk(l.godkendt)}</td><td>${esc(l.arbejde || "")}</td><td class="r num">${sg}${kr(l.beloeb)}</td>
-        ${ekstra ? `<td class="noprint">${indTag(i, l.sag)}${kanInd && (!i || (i.svar && i.svar.udfald !== "krediteres")) && !krediteret(l.sag) && state.fins !== l.sag ? ` <button class="btn small" data-ind="${esc(l.sag)}">Gør indsigelse</button>` : ""}</td>` : ""}</tr>`; }).join("")}</tbody>
+        ${ekstra ? `<td class="noprint">${indTag(i, l.sag)}${kanInd && kanIndsigelse(f, l.sag, TODAY) && !krediteret(l.sag) && state.fins !== l.sag ? ` <button class="btn small" data-ind="${esc(l.sag)}">Gør indsigelse</button>` : ""}</td>` : ""}</tr>`; }).join("")}</tbody>
     <tfoot>
       <tr><td colspan="6">Beløb ekskl. moms</td><td class="r num">${sg}${kr(t.ekskl)}</td>${tom}</tr>
       <tr><td colspan="6">Moms ${Math.round((f.momsSats || 0) * 100)} %</td><td class="r num">${sg}${kr(t.moms)}</td>${tom}</tr>
@@ -2099,7 +2099,7 @@ function renderFaktura(body, f, back) {
     </tfoot></table></div>
     ${state.fins ? `<form class="card-b decide noprint" id="fi-form"><div class="field"><label for="fi-txt">Indsigelse mod ${esc(f.linjer.find(l => l.sag === state.fins)?.sagsnr || "")}</label>
       <textarea id="fi-txt" rows="3" maxlength="2000" placeholder="Fx: Krydset er ikke vores, eller arbejdet er ikke udført.">${esc(form.tekst || "")}</textarea>
-      <span class="hint">Indsigelsen gælder kun denne sag. Resten af fakturaen betales som normalt.</span></div>
+      <span class="hint">Indsigelsen gælder kun denne sag, og der kan gøres én indsigelse pr. sag. Resten af fakturaen betales som normalt.</span></div>
       <div class="err" id="fi-err" ${form.err ? "" : "hidden"}>${esc(form.err || "")}</div>
       <div class="row"><button class="btn primary" type="submit">Send indsigelsen</button><button class="btn" type="button" id="fi-cancel">Fortryd</button></div></form>` : ""}`;
 
@@ -2123,7 +2123,7 @@ function renderFaktura(body, f, back) {
   const status = `<section class="card"><div class="card-h"><h2>Status</h2>${fakPill(f)}</div><div class="card-b">
       <dl class="fields" style="grid-template-columns:minmax(0,1fr)">
         ${sendt ? `<div><dt>${myn ? (k ? "Kreditnotanummer" : "Fakturanummer") : "Nummer i økonomisystemet"}</dt><dd>${esc(f.sendt.fakturanr)}</dd></div><div><dt>${k ? "Kreditnotadato" : "Fakturadato"}</dt><dd>${dk(f.sendt.dato)}</dd></div>
-          ${k ? `<div><dt>Afregning</dt><dd>${esc(myn ? (t.rest > 0 ? `${kr(t.rest)} tilbagebetales til jer.` : f.tilbage ? `Tilbagebetalt ${dk(f.betalinger.at(-1)?.dato || f.sendt.dato)}.` : "Modregnet i fakturaen.") : f.afregning || "")}</dd></div>` : `<div><dt>Forfald</dt><dd>${dk(f.forfald)}</dd></div>`}`
+          ${k ? `<div><dt>Afregning</dt><dd>${esc(myn ? (t.rest > 0 ? `${kr(t.rest)} tilbagebetales til jer.` : f.tilbage ? `Tilbagebetalt ${dk(f.betalinger.at(-1)?.dato || f.sendt.dato)}.` : "Modregnet i fakturaen.") : f.afregning || "")}</dd></div>` : `<div><dt>Forfald</dt><dd>${dk(f.forfald)}${sidsteForfald(f) > f.forfald ? `<br><small class="hint">Fastholdt beløb efter indsigelse: ${dk(sidsteForfald(f))}</small>` : ""}</dd></div>${myn && kanInd ? `<div><dt>Indsigelse</dt><dd>Mulig til og med ${dk(f.forfald)}</dd></div>` : ""}`}`
           : `<div><dt>Dannet</dt><dd>${dkStamp(f.dannet)}</dd></div><div><dt>Synlig for myndigheden</dt><dd>Nej, først når den er sendt</dd></div>`}
         ${kredit.length ? `<div><dt>Kreditnotaer</dt><dd>${kredit.map(x => `<button class="btn link" style="padding:0" data-fak="${esc(x.id)}">${esc(x.nr)}</button> ${x.status === "kladde" ? "(kladde)" : ""}`).join(", ")}</dd></div>` : ""}
         ${f.kreditFor ? `<div><dt>Krediterer</dt><dd>${(o => o ? `<button class="btn link" style="padding:0" data-fak="${esc(o.id)}">${esc(o.nr)}</button>` : esc(f.kreditFor))(fakturaer.find(x => x.nr === f.kreditFor))}</dd></div>` : ""}
@@ -2138,7 +2138,7 @@ function renderFaktura(body, f, back) {
         .sort((a, b) => a.dato.localeCompare(b.dato)).map(x => `<tr><td class="num">${dk(x.dato)}</td><td>${x.hvad}</td><td class="r num">${x.beloeb}</td></tr>`).join("")}</tbody></table></div></section>` : "";
   const ind = f.indsigelser.length ? `<section class="card"><div class="card-h"><h2>Indsigelser</h2>${(a => a ? `<span class="meta">${a} ${a === 1 ? "åben" : "åbne"}</span>` : "")(f.indsigelser.filter(i => !i.svar).length)}</div><div class="card-b" style="display:grid;gap:12px">
       ${f.indsigelser.map((i, n) => `<div class="ind${i.svar ? "" : " aaben"}"><div><b>${esc(i.sagsnr)}</b> · ${esc(i.af)} · ${dkStamp(i.tid)} ${indTag(i)}</div><p>${esc(i.tekst)}</p>
-        ${i.svar ? `<div class="svar"><b>Svar: ${i.svar.udfald === "krediteres" ? "Sagen krediteres" : "Fakturaen fastholdes"}</b> · ${esc(i.svar.af)} · ${dkStamp(i.svar.tid)}<p>${esc(i.svar.tekst)}</p></div>`
+        ${i.svar ? `<div class="svar"><b>Svar: ${i.svar.udfald === "krediteres" ? "Sagen krediteres" : `Fakturaen fastholdes${i.svar.forfald ? `, beløbet forfalder ${dk(i.svar.forfald)}` : ""}`}</b> · ${esc(i.svar.af)} · ${dkStamp(i.svar.tid)}<p>${esc(i.svar.tekst)}</p></div>`
           : kan ? `<form class="decide noprint" data-svar="${esc(i.sag)}"><div class="field"><span class="lbl">Svar</span><div class="row">
               <label class="checkline"><input type="radio" name="sv-${n}" value="fastholdt"> Fakturaen fastholdes</label><label class="checkline"><input type="radio" name="sv-${n}" value="krediteres"> Sagen krediteres</label></div></div>
             <div class="field"><label for="sv-t-${n}">Begrundelse til myndigheden</label><textarea id="sv-t-${n}" rows="2" maxlength="2000"></textarea></div>
@@ -2150,7 +2150,7 @@ function renderFaktura(body, f, back) {
   body.innerHTML = `${pageHead(`${esc(myn && sendt ? f.sendt.fakturanr : f.nr)} · ${esc(f.myndighed)}`, { crumbs: [[back, "back"], ["", ""]], sub: `${fakArt(f)}${sendt ? "" : " (kladde)"} · ${esc(fakPeriode(f))} · ${f.linjer.length} ${f.linjer.length === 1 ? "sag" : "sager"} · ${sg}${kr(t.inkl)} inkl. moms${note ? `<br>${note}` : ""}`,
       act: `<button class="btn" id="fa-print">Udskriv</button><button class="btn" id="fa-xlsx">Hent som Excel</button>` })}
     <div class="print-only">Fakturagrundlag fra Signalservice, Hovedstadens Letbane. ${sendt ? `Den gældende ${k ? "kreditnota" : "faktura"} er sendt fra Hovedstadens Letbanes økonomisystem med nr. ${esc(f.sendt.fakturanr)}.` : "Kladde, ikke sendt."} Udskrevet ${dk(TODAY)}.</div>
-    <div class="record">
+    <div class="record fak">
       <div class="rec-main"><section class="card"><div class="card-h"><h2>Sager</h2></div>${lines}</section>${ind}${hist}</div>
       <aside class="rec-side">${status}${stamCard}${betalinger}</aside>
     </div>`;
