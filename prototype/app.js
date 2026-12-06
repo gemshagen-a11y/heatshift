@@ -2136,12 +2136,12 @@ function fakTable(list, opts = {}) {
   if (ekst) return `<div class="tbl-wrap"><table class="rt"><thead><tr><th>Fakturanr.</th><th>Periode</th><th>Dato</th><th>Forfald</th><th class="r">Beløb inkl. moms</th><th class="r">Mangler</th><th>Status</th></tr></thead>
     <tbody>${list.map(f => { const t = fakturaTotal(f), k = f.type === "kredit";
       return `<tr class="clickrow" data-fak="${esc(f.id)}" tabindex="0"><td class="id"><button class="btn link" style="padding:0" data-fak="${esc(f.id)}">${esc(f.sendt?.fakturanr || f.nr)}</button>${k ? ` <small class="hint">kreditnota</small>` : ""}</td>
-        <td>${esc(fakPeriode(f))}</td><td class="num">${f.sendt ? dk(f.sendt.dato) : "–"}</td><td class="num">${f.forfald && !k ? dk(f.forfald) : "–"}</td>
+        <td>${esc(fakPeriode(f))}</td><td class="num">${f.sendt ? dk(f.sendt.dato) : "–"}</td><td class="num">${f.forfald && !k ? dk(gaeldendeForfald(f)) : "–"}</td>
         <td class="r num">${k ? "−" : ""}${kr(t.inkl)}</td><td class="r num">${k ? (t.rest ? `−${kr(t.rest)}` : "–") : kr(t.rest)}</td><td>${fakPill(f)}</td></tr>`; }).join("") || `<tr><td colspan="7" class="empty">${opts.tom || "Ingen fakturaer."}</td></tr>`}</tbody></table></div>`;
   return `<div class="tbl-wrap"><table class="rt"><thead><tr><th>Nr.</th>${myn ? "<th>Vejmyndighed</th>" : ""}<th>Periode</th><th>Nr. i økonomisystemet</th><th>Dato</th><th>Forfald</th><th class="r">Beløb inkl. moms</th><th class="r">Mangler</th><th>Status</th></tr></thead>
     <tbody>${list.map(f => { const t = fakturaTotal(f), k = f.type === "kredit";
       return `<tr class="clickrow" data-fak="${esc(f.id)}" tabindex="0"><td class="id"><button class="btn link" style="padding:0" data-fak="${esc(f.id)}">${esc(f.nr)}</button>${k ? ` <small class="hint">kreditnota</small>` : ""}</td>${myn ? `<td>${esc(f.myndighed)}</td>` : ""}
-        <td>${esc(fakPeriode(f))}</td><td>${esc(f.sendt?.fakturanr || "–")}</td><td class="num">${f.sendt ? dk(f.sendt.dato) : "–"}</td><td class="num">${f.forfald && !k ? dk(f.forfald) : "–"}</td>
+        <td>${esc(fakPeriode(f))}</td><td>${esc(f.sendt?.fakturanr || "–")}</td><td class="num">${f.sendt ? dk(f.sendt.dato) : "–"}</td><td class="num">${f.forfald && !k ? dk(gaeldendeForfald(f)) : "–"}</td>
         <td class="r num">${k ? "−" : ""}${kr(t.inkl)}</td><td class="r num">${f.status === "kladde" ? "–" : k ? (t.rest ? `−${kr(t.rest)}` : "–") : kr(t.rest)}</td><td>${fakPill(f)}</td></tr>`; }).join("") || `<tr><td colspan="${myn ? 9 : 8}" class="empty">${opts.tom || "Ingen fakturaer."}</td></tr>`}</tbody></table></div>`;
 }
 function bindFak(root, rerender) {
@@ -2238,7 +2238,7 @@ function renderFaktura(body, f, back) {
   const status = `<section class="card"><div class="card-h"><h2>Status</h2>${fakPill(f)}</div><div class="card-b">
       <dl class="fields" style="grid-template-columns:minmax(0,1fr)">
         ${sendt ? `<div><dt>${myn ? (k ? "Kreditnotanummer" : "Fakturanummer") : "Nummer i økonomisystemet"}</dt><dd>${esc(f.sendt.fakturanr)}</dd></div><div><dt>${k ? "Kreditnotadato" : "Fakturadato"}</dt><dd>${dk(f.sendt.dato)}</dd></div>
-          ${k ? `<div><dt>Afregning</dt><dd>${esc(myn ? (t.rest > 0 ? `${kr(t.rest)} tilbagebetales til jer.` : f.tilbage ? `Tilbagebetalt ${dk(f.betalinger.at(-1)?.dato || f.sendt.dato)}.` : "Modregnet i fakturaen.") : f.afregning || "")}</dd></div>` : `<div><dt>Forfald</dt><dd>${dk(f.forfald)}${sidsteForfald(f) > f.forfald ? `<br><small class="hint">Fastholdt beløb efter indsigelse: ${dk(sidsteForfald(f))}</small>` : ""}</dd></div>${myn && kanInd ? `<div><dt>Indsigelse</dt><dd>Mulig til og med ${dk(f.forfald)}</dd></div>` : ""}`}`
+          ${k ? `<div><dt>Afregning</dt><dd>${esc(myn ? (t.rest > 0 ? `${kr(t.rest)} tilbagebetales til jer.` : f.tilbage ? `Tilbagebetalt ${dk(f.betalinger.at(-1)?.dato || f.sendt.dato)}.` : "Modregnet i fakturaen.") : f.afregning || "")}</dd></div>` : `<div><dt>Forfald</dt><dd>${dk(f.forfald)}${sidsteForfald(f) > f.forfald ? `<br><small class="hint">Fastholdt beløb efter indsigelse: ${dk(sidsteForfald(f))}</small>` : ""}</dd></div>${myn && kanInd ? `<div><dt>Indsigelse</dt><dd>Mulig til og med ${dk(f.forfald)}</dd></div>` : myn && f.forfald < TODAY && !f.indsigelser.length && t.rest > 0 ? `<div><dt>Indsigelse</dt><dd>Fristen udløb ${dk(f.forfald)}. Kontakt Hovedstadens Letbane, hvis I er uenige.</dd></div>` : ""}`}`
           : `<div><dt>Dannet</dt><dd>${dkStamp(f.dannet)}</dd></div><div><dt>Synlig for myndigheden</dt><dd>Nej, først når den er sendt</dd></div>`}
         ${kredit.length ? `<div><dt>Kreditnotaer</dt><dd>${kredit.map(x => `<button class="btn link" style="padding:0" data-fak="${esc(x.id)}">${esc(x.nr)}</button> ${x.status === "kladde" ? "(kladde)" : ""}`).join(", ")}</dd></div>` : ""}
         ${f.kreditFor ? `<div><dt>Krediterer</dt><dd>${(o => o ? `<button class="btn link" style="padding:0" data-fak="${esc(o.id)}">${esc(o.nr)}</button>` : esc(f.kreditFor))(fakturaer.find(x => x.nr === f.kreditFor))}</dd></div>` : ""}
@@ -2345,7 +2345,7 @@ async function fakExcel(list, titel, filnavn) {
     if (f.status === "kladde") return [sg(f) * t.ekskl, sg(f) * t.moms, sg(f) * t.inkl, null, null, null];
     return k ? [-t.ekskl, -t.moms, -t.inkl, -t.betalt, -r2(t.inkl - (f.tilbage || 0)), -t.rest] : [t.ekskl, t.moms, t.inkl, t.betalt, t.krediteret, t.rest]; };
   list.forEach(f => { const s = fakturaStatus(f, TODAY), d = forfaldenDage(f, TODAY);
-    ov.rk([f.nr, fakArt(f), f.myndighed, fakPeriode(f), f.sendt?.fakturanr || "", xDate(f.sendt?.dato), f.type === "kredit" ? null : xDate(f.forfald), ...penge(f),
+    ov.rk([f.nr, fakArt(f), f.myndighed, fakPeriode(f), f.sendt?.fakturanr || "", xDate(f.sendt?.dato), f.type === "kredit" ? null : xDate(gaeldendeForfald(f)), ...penge(f),
       s === "forfalden" ? `Forfalden ${d} ${d === 1 ? "dag" : "dage"}` : FAKTURA_STATUS[s]]); });
   const sendte = list.filter(f => f.status !== "kladde");
   const tot = ov.rk([sendte.length < list.length ? "I alt, sendte" : "I alt", "", "", "", "", null, null, ...[0, 1, 2, 3, 4, 5].map(i => r2(sendte.reduce((x, f) => x + penge(f)[i], 0))), ""]);
@@ -2435,7 +2435,7 @@ function renderOkonomi() {
       ${kladder.sort(fakSort).map(f => `<tr ${row(f)}>${nr(f)}<td>${esc(f.myndighed)}</td><td>${esc(fakPeriode(f))}</td>
         <td class="r num">${f.linjer.length}</td><td class="r num">${f.type === "kredit" ? "−" : ""}${kr(fakturaTotal(f).inkl)}</td><td>${harEan(f.myndighed) ? `<span class="pill ok">OK</span>` : `<span class="pill bad">Mangler</span>`}</td></tr>`).join("")}</tbody></table></div>`)}
     ${blok("Forfaldne fakturaer", forf.length, `<div class="tbl-wrap"><table class="rt"><thead><tr><th>Nr.</th><th>Vejmyndighed</th><th>Forfald</th><th class="r">Mangler</th><th>Rykkere</th><th>Status</th></tr></thead><tbody>
-      ${forf.sort((a, b) => a.forfald.localeCompare(b.forfald)).map(f => `<tr ${row(f)}>${nr(f)}<td>${esc(f.myndighed)}</td><td class="num">${dk(f.forfald)}</td>
+      ${forf.sort((a, b) => gaeldendeForfald(a).localeCompare(gaeldendeForfald(b))).map(f => `<tr ${row(f)}>${nr(f)}<td>${esc(f.myndighed)}</td><td class="num">${dk(gaeldendeForfald(f))}</td>
         <td class="r num">${(t => { const p = pause(f), due = r2(t.rest - p.tvist - p.kredit); return due < t.rest ? `${kr(due)}<br><small class="hint">af ${kr(t.rest)}</small>` : kr(t.rest); })(fakturaTotal(f))}</td><td>${f.rykkere.length ? `${f.rykkere.length}, senest ${dk(f.rykkere.at(-1).dato)}` : "Ingen endnu"}</td><td>${fakPill(f)}</td></tr>`).join("")}</tbody></table></div>`)}
     ${blok("Skal tilbagebetales", tilbage.length, `<div class="tbl-wrap"><table class="rt"><thead><tr><th>Kreditnota</th><th>Vejmyndighed</th><th>Krediterer</th><th class="r">Tilbagebetales</th></tr></thead><tbody>
       ${tilbage.map(f => `<tr ${row(f)}>${nr(f)}<td>${esc(f.myndighed)}</td><td>${esc(f.kreditFor || "")}</td><td class="r num">${kr(fakturaTotal(f).rest)}</td></tr>`).join("")}</tbody></table></div>`)}
@@ -2734,7 +2734,8 @@ function renderMyn() {
   const net = sel ? linjeSum(egne, sel.id) : 0, sidst = paaFak.at(-1);
   // approved again after the last credit note: it goes on a coming invoice
   const igen = sidst?.type === "kredit" && (sel.afgjort || "") > (sidst.sendt?.tid || sidst.dannet);
-  const fakStatus = sel?.type === "Garanti" ? "Garantisag, faktureres ikke" : !paaFak.length || igen ? "Kommer på en kommende faktura" : net <= 0 ? "Krediteret, I betaler ikke for sagen" : "";
+  const krediteres = paaFak.some(f => (f.kreditSager || []).includes(sel?.id));
+  const fakStatus = sel?.type === "Garanti" ? "Garantisag, faktureres ikke" : !paaFak.length || igen ? "Kommer på en kommende faktura" : krediteres ? "Krediteres og kommer på en kommende faktura" : net <= 0 ? "Krediteret, I betaler ikke for sagen" : "";
   const hl = state.myn === HL_MYN;
   app.innerHTML = `${pageHead("Sager", { sub: `Afsluttede og godkendte sager på ${hl ? "alle kryds langs letbanen" : `jeres kryds`}` })}
     <div class="console">${pane.html}
