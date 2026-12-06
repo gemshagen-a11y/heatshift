@@ -586,6 +586,7 @@ function runChecks(c, all) {
 
   if (c.anmelder?.type === "OCC" && c.anmelder.siemens === "Nej") add("advarsel", "Ikke meldt til Siemens Customer Support", "OCC-fejl skal meldes til Siemens Customer Support, før ITS rykker ud. ITS har svaret nej.", false, null, "f-siemens");
   else if (c.anmelder?.type === "OCC" && c.anmelder.siemens === "OCC ved det ikke") add("info", "Uvist om fejlen er meldt til Siemens", "OCC vidste ikke, om fejlen var meldt til Siemens Customer Support.");
+  if (c.type === "Eftersyn" && c.linjer.length && !c.linjer.some(l => EFTERSYN_POSTER.includes(l.post))) add("advarsel", "Eftersyn uden eftersynspost", `Sagen er et eftersyn, men fakturaen har ingen eftersynspost (${EFTERSYN_POSTER.join(" eller ")}).`);
   if (c.type === "Garanti" && total(c) > 0) add("fejl", "Garantisag med beløb", `Garantiarbejde er uden beregning, men der faktureres ${kr(total(c))}. Fjern linjerne eller vælg en anden sagstype.`, true);
 
   if (c.anlaeg && c.dato) earlier.filter(o => o.anlaeg === c.anlaeg && Math.abs(dayNo(o.dato) - dayNo(c.dato)) <= RULES.dobbeltVindueDage).forEach(o => {
@@ -882,12 +883,13 @@ function createReport(all, d, who, id) {
 function openReport(r, navn) { if (!r.aabnet) r.aabnet = { tid: nowStamp(), af: String(navn || LEV) }; return { report: r }; }
 // A road authority's own reports. Hovedstadens Letbane is one organisation: what it reports as the Employer
 // and as a road authority is shown together.
-const egenReport = (r, m) => (r.anmelder?.type === "Vejmyndighed" && r.anmelder.org === m) || (m === HL_MYN && (r.anmelder?.org === HL || r.anmelder?.org === HL_MYN));
+// HL owns every junction on the line, so HL as road authority sees every fault report
+const egenReport = (r, m) => m === HL_MYN || (r.anmelder?.type === "Vejmyndighed" && r.anmelder.org === m);
 // Road authorities see what they reported and how far ITS has come (received, opened, case created), but nothing
 // of the case until it is approved. c: the case made from the report, if any.
 const publicReport = (r, c) => ({ pub: true, id: r.id, nr: r.nr, tid: r.tid, anlaeg: r.anlaeg, lokalitet: r.lokalitet, fejl: r.fejl, observeret: r.observeret,
   beskrivelse: r.beskrivelse, kontakt: r.kontakt, anmelder: r.anmelder, filer: r.filer,
-  fremdrift: r.sag ? (c && isApproved(c) ? "afsluttet" : "sag") : r.aabnet ? "aabnet" : "modtaget", aabnetTid: r.aabnet?.tid || "",
+  fremdrift: r.sag ? (c && isApproved(c) ? "afsluttet" : c?.status === "afvist" ? "afvist" : "sag") : r.aabnet ? "aabnet" : "modtaget", aabnetTid: r.aabnet?.tid || "",
   ...(c && isApproved(c) ? { sag: c.id, sagsnr: c.sagsnr } : {}) });
 // p: { action: approve | retur | reject | undo, lines: [{ acc, qty, why }], msg, files }
 function decideCase(c, p) {
@@ -919,8 +921,10 @@ function decideCase(c, p) {
   const st = c.linjer.map((l, i) => {
     const qty = Number(lines[i]?.qty), acc = !!lines[i]?.acc;
     if (!(qty >= 0 && qty <= l.antal)) return { bad: true };
+    if (HELE_ENHEDER.includes(POST[l.post]?.enhed) && !Number.isInteger(qty)) return { bad: true, hel: l.post };
     return { rej: !acc || qty === 0, adj: acc && qty !== 0 && qty !== l.antal, qty, why: str(lines[i]?.why, 2000) };
   });
+  if (st.some(x => x.hel)) return { error: `Godkend et helt antal på post ${st.filter(x => x.hel).map(x => x.hel).join(" og ")}.` };
   if (st.some(x => x.bad)) return { error: "Et godkendt antal er større end det fakturerede." };
   if (st.every(x => x.rej)) return { error: "Alle poster er afvist. Brug \"Afvis hele sagen\" i stedet." };
   const missingWhy = c.linjer.filter((l, i) => (st[i].rej || st[i].adj) && !st[i].why).map(l => l.post);
@@ -963,7 +967,10 @@ const FAKTURA = { momsSats: 0.25, betalingsfrist: 30 }; // VAT is switched off b
 const r2 = n => { const v = Math.round(+(Math.abs(n) * 100).toFixed(6)) / 100; return n < 0 ? -v : v; };
 const fakMaaned = c => godkendtTid(c).slice(0, 7);
 // a case credited after an objection is not invoiced again, unless the decision is made again later
-const krediteretEfterIndsigelse = (fakt, c) => fakt.some(f => (f.indsigelser || []).some(i => i.sag === c.id && i.svar?.udfald === "krediteres" && i.svar.tid >= godkendtTid(c)));
+// afgAntal: how many decisions the Employer has made on the case. An objection answered "krediteres" keeps the case off
+// invoices only until the Employer decides the case again (a new approval after an undo is billed as usual).
+const afgAntal = c => (c.log || []).filter(e => e.fra === BYG).length;
+const krediteretEfterIndsigelse = (fakt, c) => fakt.some(f => (f.indsigelser || []).some(i => i.sag === c.id && i.svar?.udfald === "krediteres" && (typeof i.svar.afg === "number" ? i.svar.afg === afgAntal(c) : i.svar.tid >= godkendtTid(c))));
 const fakturerbar = (c, fakt) => isApproved(c) && c.type !== "Garanti" && approved(c) > 0 && !krediteretEfterIndsigelse(fakt, c);
 // net amount on invoices for a case (credit notes count negative, drafts count too)
 const linjeSum = (fakt, sag) => r2(fakt.reduce((t, f) => t + f.linjer.filter(l => l.sag === sag).reduce((s, l) => s + (f.type === "kredit" ? -l.beloeb : l.beloeb), 0), 0));
@@ -1068,7 +1075,7 @@ function fakturaVedFortryd(fakt, c, who, newId) {
   // an open objection against the case is answered by the credit note
   fakt.filter(f => (f.indsigelser || []).some(i => i.sag === c.id && !i.svar)).forEach(f => {
     const i = f.indsigelser.find(x => x.sag === c.id && !x.svar);
-    i.svar = { udfald: "krediteres", tekst: "Bygherren har fortrudt afgørelsen på sagen, og den krediteres.", af: who, tid: nowStamp() };
+    i.svar = { udfald: "krediteres", tekst: "Bygherren har fortrudt afgørelsen på sagen, og den krediteres.", af: who, tid: nowStamp(), afg: afgAntal(c) };
     fakLog(f, who, `Indsigelsen mod ${i.sagsnr} er lukket: sagen krediteres, fordi afgørelsen er fortrudt.`);
     if (!out.changed.includes(f)) out.changed.push(f);
   });
@@ -1157,6 +1164,7 @@ function svarIndsigelse(fakt, f, d, who, cases, newId) {
   if (tekst.length < 3) return { error: "Skriv et svar til myndigheden." };
   if (d.udfald === "fastholdt" && linjeSum(fakt, d.sag) <= 0) return { error: "Sagen krediteres allerede, fordi Bygherren har fortrudt afgørelsen. Vælg «Sagen krediteres»." };
   i.svar = { udfald: d.udfald, tekst, af: who, tid: nowStamp() };
+  const sagen = cases.find(x => x.id === d.sag); if (sagen) i.svar.afg = afgAntal(sagen);
   // an upheld amount is due 14 days after the answer at the earliest
   if (d.udfald === "fastholdt") { const ny = addDays(today(), INDSIGELSE_SVARFRIST); i.svar.forfald = f.forfald && f.forfald > ny ? f.forfald : ny; }
   fakLog(f, who, `Svar på indsigelse mod ${i.sagsnr}: ${d.udfald === "krediteres" ? "krediteres" : `fastholdt, beløbet forfalder ${dk(i.svar.forfald)}`}. ${tekst}`);
@@ -1200,6 +1208,7 @@ function fakNoegletal(fakt, idag = today()) {
   const naesteDato = naeste[0]?.f.forfald, sammeDag = naeste.filter(x => x.f.forfald === naesteDato);
   return {
     betaltIAar: sum(bet.filter(b => b.dato.startsWith(y)), b => b.beloeb), betaltSidsteAar: sum(bet.filter(b => b.dato.startsWith(ly)), b => b.beloeb),
+    tilbagebetaltIAar: sum(kn.flatMap(f => f.betalinger.filter(b => !b.kredit && b.dato.startsWith(y))), b => b.beloeb),
     faktureretIAar: sum(fk.filter(f => f.sendt.dato.startsWith(y)), f => fakturaTotal(f).inkl), krediteretIAar: sum(kn.filter(f => f.sendt.dato.startsWith(y)), f => fakturaTotal(f).inkl),
     venter: sum(venter, x => x.venter), venterAntal: venter.length, forfaldent: sum(forf, x => x.forf), forfaldentAntal: forf.length,
     omtvistet: sum(aabne, x => x.tvist), afventerKredit: sum(aabne, x => x.kv),
@@ -1304,7 +1313,8 @@ const tilsynHarAfv = (t, c) => tilsynResultat(t) === "Afvigelse" || !!tilsynFris
 const tilsynAaben = (t, c) => tilsynHarAfv(t, c) && t.afvStatus !== "Lukket";
 // The deviations of an inspection as lines of text, e.g. for a message to ITS
 function tilsynAfvigelser(t, c) {
-  const out = (t.checks || []).filter(x => x.s === "afv").map(x => x.t);
+  // a checkpoint is written as what should be true, so a deviation says that it was not
+  const out = (t.checks || []).filter(x => x.s === "afv").map(x => `Ikke OK: ${x.t}`);
   const fr = tilsynFrister(t, c);
   if (fr?.sent) out.push(`Responsfristen ${dkStamp(fr.respFrist)} er ${fr.resp.toLowerCase()}`);
   return out;
