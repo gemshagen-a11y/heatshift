@@ -277,6 +277,29 @@ legend + * { clear: both; }
 .lines input[type="number"] { width: 84px; }
 .lines select { min-width: 220px; }
 @media (max-width: 960px) { .form-split { grid-template-columns: minmax(0, 1fr); } .sticky-side { position: static; } }
+.lines input.antal { width: 84px; }
+.btn.link.fdel { padding: 0 6px; min-width: 28px; min-height: 28px; justify-content: center; font-size: 16px; }
+/* Phones: fields at 16px (iOS does not zoom), tap targets of 44px, and invoice and component lines as cards */
+@media (max-width: 700px) {
+  input[type="text"], input[type="date"], input[type="time"], input[type="number"], input[type="search"], input[type="tel"], input[type="email"], input[type="password"], select, textarea { font-size: 16px; min-height: 44px; }
+  .btn, .filebtn { min-height: 44px; }
+  .btn.small { min-height: 40px; }
+  .form .btn.link, .crumbs button { min-height: 36px; }
+  .btn.link.fdel { min-width: 40px; min-height: 40px; }
+  input[type="checkbox"], input[type="radio"] { width: 20px; height: 20px; }
+  table.lines, table.lines tbody, table.lines tfoot { display: block; width: 100%; }
+  table.lines thead { display: none; }
+  table.lines tbody tr:not(.subrow) { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; align-items: end; padding: 12px 0; border-top: 1px solid var(--line); }
+  table.lines tbody tr:not(.subrow) > td { display: block; padding: 0; border: 0; text-align: left; }
+  table.lines tbody tr:not(.subrow) > td:first-child { grid-column: 1 / -1; }
+  table.lines td[data-l]::before { content: attr(data-l); display: block; font-size: 12px; color: var(--muted); margin-bottom: 2px; }
+  table.lines.udsk tbody tr:not(.subrow) { grid-template-columns: minmax(0, 1fr); }
+  table.lines select { min-width: 0; width: 100%; }
+  table.lines tr.subrow, table.lines tr.subrow > td { display: block; padding: 0 0 10px; border: 0; }
+  table.lines tfoot tr { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 2px solid var(--line-strong); }
+  table.lines tfoot td { display: block; padding: 0; border: 0; }
+  table.lines tfoot td:empty { display: none; }
+}
 
 /* Tables */
 .tbl-wrap { overflow-x: auto; }
@@ -289,12 +312,13 @@ td.id, td.id * { white-space: nowrap; }
   table.rt, table.rt tbody, table.rt tr, table.rt td, table.rt tfoot { display: block; width: 100%; }
   table.rt thead { display: none; }
   table.rt tbody tr { padding: 8px 12px; border-bottom: 1px solid var(--line); }
-  table.rt tbody td { display: flex; gap: 12px; justify-content: space-between; align-items: baseline; padding: 3px 0; border: 0; text-align: right; }
-  table.rt tbody td::before { content: attr(data-l); flex: none; max-width: 45%; text-align: left; font-size: 12px; color: var(--muted); }
+  /* the label floats left and the cell's content stays together on the right (a flex row would split it into columns) */
+  table.rt tbody td { display: block; padding: 3px 0; border: 0; text-align: right; overflow: hidden; overflow-wrap: break-word; }
+  table.rt tbody td::before { content: attr(data-l); float: left; max-width: 45%; margin-right: 12px; text-align: left; font-size: 12px; color: var(--muted); }
   table.rt tbody td:not([data-l])::before, table.rt tbody td[data-l=""]::before { display: none; }
-  table.rt tbody td:not([data-l]), table.rt tbody td[data-l=""] { justify-content: flex-start; text-align: left; }
+  table.rt tbody td:not([data-l]), table.rt tbody td[data-l=""] { text-align: left; }
   table.rt tbody td:empty { display: none; }
-  table.rt tbody td.empty { justify-content: center; }
+  table.rt tbody td.empty { text-align: center; }
   table.rt tfoot tr { display: flex; justify-content: space-between; gap: 12px; padding: 6px 12px; }
   table.rt tfoot td { display: block; width: auto; padding: 0; border: 0; }
   table.rt tfoot td:empty { display: none; }

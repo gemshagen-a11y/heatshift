@@ -183,11 +183,12 @@ const dokKrav = nr => DOKKRAV[nr] || { filer: [] };
 const HELE_ENHEDER = ["stk", "kryds", "kursus"];
 const MAKS_ANTAL = 10000;
 const antalProblem = l => { const n = Number(l.antal), p = POST[l.post];
-  if (!Number.isFinite(n) || n <= 0) return "skriv et antal større end 0";
+  if (!Number.isFinite(n) || n <= 0) return "skriv et antal større end 0, fx 1 eller 1,5";
   if (n > MAKS_ANTAL) return `antallet må højst være ${MAKS_ANTAL.toLocaleString("da-DK")}`;
   if (p && HELE_ENHEDER.includes(p.enhed) && !Number.isInteger(n)) return `skriv et helt antal (${p.enhed})`;
   return null; };
-const mastAntal = l => POST[l.post]?.enhed === "stk" ? Math.max(1, Math.round(Number(l.antal) || 0)) : 1;
+// one mast field per piece, at most 30 (no junction has more masts); an invalid quantity asks for one
+const mastAntal = l => POST[l.post]?.enhed === "stk" && !antalProblem(l) ? Math.min(30, Math.max(1, Math.round(Number(l.antal)))) : 1;
 // Painting in a RAL colour: only in these municipalities, and never more than the painted parts on the case
 const MALING_KOMMUNER = ["Lyngby", "Rødovre"];
 const MALING = [["x.5.3.37", range("x.5.3", 6, 12), "signalstandere"], ["x.5.3.38", [...range("x.5.3", 13, 19), "x.5.3.25"], "signalhoveder"], ["x.5.3.39", range("x.5.3", 1, 3), "styreapparater"]];
@@ -579,6 +580,7 @@ function runChecks(c, all) {
   });
 
   if (c.dato && c.dato > today()) add("fejl", "Datoen ligger i fremtiden", `${dk(c.dato)} er efter i dag. Ret datoen for udkaldet.`, true, null, "f-dato");
+  else if (c.dato && isTime(c.tid) && stampMin(`${c.dato} ${c.tid}`) > stampMin(nowStamp())) add("fejl", "Klokkeslættet ligger i fremtiden", `${dk(c.dato)} kl. ${c.tid} er senere end nu.`, true, null, "f-tid");
 
   if (c.anmelder?.type === "OCC" && c.anmelder.siemens === "Nej") add("advarsel", "Ikke meldt til Siemens Customer Support", "OCC-fejl skal meldes til Siemens Customer Support, før ITS rykker ud. ITS har svaret nej.", false, null, "f-siemens");
   else if (c.anmelder?.type === "OCC" && c.anmelder.siemens === "OCC ved det ikke") add("info", "Uvist om fejlen er meldt til Siemens", "OCC vidste ikke, om fejlen var meldt til Siemens Customer Support.");
@@ -611,7 +613,8 @@ function runChecks(c, all) {
   // Times and Appendix A response times
   if (isStamp(c.start) && c.dato && c.tid && stampMin(c.start) < stampMin(`${c.dato} ${c.tid}`)) add("fejl", "Arbejdet er startet før fejlen blev registreret", `Start ${dkStamp(c.start)} ligger før registreringen ${dk(c.dato)} kl. ${c.tid}.`, true, null, "f-start");
   if (isStamp(c.start) && isStamp(c.slut) && stampMin(c.slut) < stampMin(c.start)) add("fejl", "Arbejdet slutter før det starter", `Slut ${dkStamp(c.slut)} ligger før start ${dkStamp(c.start)}.`, true, null, "f-slut");
-  if (isStamp(c.slut) && c.slut.slice(0, 10) > today()) add("fejl", "Sluttidspunktet ligger i fremtiden", `${dkStamp(c.slut)} er efter i dag.`, true, null, "f-slut");
+  if (isStamp(c.start) && stampMin(c.start) > stampMin(nowStamp())) add("fejl", "Starttidspunktet ligger i fremtiden", `${dkStamp(c.start)} er senere end nu.`, true, null, "f-start");
+  if (isStamp(c.slut) && stampMin(c.slut) > stampMin(nowStamp())) add("fejl", "Sluttidspunktet ligger i fremtiden", `${dkStamp(c.slut)} er senere end nu.`, true, null, "f-slut");
   const rt = responsTid(c);
   if (rt && rt.respSent > 0) add(rt.aftale ? "info" : "advarsel", "Responstid overskredet", `${klasseNavn(rt.klasse)}${rt.flere && !rt.valgt ? " (strengeste klasse, indtil andet er valgt ved tilsyn)" : ""} (Appendix A, ${rt.vindue === "nat" ? "01-05" : "05-01"}): registreret ${dkStamp(rt.reg)}, frist ${dkStamp(rt.respFrist)}, arbejdet startet ${dkStamp(c.start)}. ${fmtMin(rt.respSent)} for sent${rt.aftale ? ", medmindre andet er aftalt" : ""}.`);
 
@@ -666,7 +669,7 @@ function missingFields(d) {
   const need = (id, label, ok) => { if (!ok) m.push({ id, label }); };
   const a = d.anmelder || {};
   need("f-anlaeg", "Vælg anlægget", d.anlaeg);
-  need("f-dato", "Skriv datoen, fejlen blev registreret (dd.mm.åååå)", d.dato);
+  need("f-dato", d.type === "Eftersyn" ? "Skriv datoen for eftersynet (dd.mm.åååå)" : "Skriv datoen, fejlen blev registreret (dd.mm.åååå)", d.dato);
   need("f-tid", "Skriv klokkeslættet, fejlen blev registreret (tt:mm)", isTime(d.tid));
   need("f-type", "Vælg sagstype", d.type);
   const eft = d.type === "Eftersyn";
@@ -751,14 +754,14 @@ function caseFields(d) {
   return {
     sagsnr: String(d.sagsnr || "").trim(), levRef: str(d.levRef, 60), anlaeg: String(d.anlaeg || ""), dato: String(d.dato || ""), tid: String(d.tid || ""), type: String(d.type || ""),
     anmelder: d.type === "Eftersyn" ? { type: "", navn: "", ref: "", siemens: "", siemensRef: "" } : { type: str(a.type, 40), navn: str(a.navn, 150), ref: str(a.ref, 60), siemens: str(a.siemens, 40), siemensRef: str(a.siemensRef, 60) },
-    fejl: (n => n && !FEJL[n.id].kunTilsyn ? n : null)(normFejl(d.fejl)),
+    fejl: d.type === "Eftersyn" ? null : (n => n && !FEJL[n.id].kunTilsyn ? n : null)(normFejl(d.fejl)),
     start: isStamp(d.start) ? d.start : "", slut: isStamp(d.slut) ? d.slut : "",
     anmeldelse: d.type === "Eftersyn" ? "" : str(d.anmeldelse, 4000), arbejde: str(d.arbejde, 4000), tekniker: str(d.tekniker, 100),
     // prices always come from the contract, never from the request
     linjer: d.type === "Garanti" ? [] : (d.linjer || []).filter(l => POST[l.post]).map(l => ({ post: l.post, antal: Number.isFinite(Number(l.antal)) ? Number(l.antal) : 0, pris: POST[l.post].pris, afvist: false, gAntal: null, komm: "", ...lineDok(l) })),
     // the estimate is only used on damage cases
     estimat: d.type !== "Skade" ? [] : (d.estimat || []).filter(l => POST[l.post]?.perSag && !antalProblem(l)).map(l => ({ post: l.post, antal: Number(l.antal), pris: POST[l.post].pris })),
-    anmFiler: fileList(d.anmFiler), filer: fileList(d.filer),
+    anmFiler: d.type === "Eftersyn" ? [] : fileList(d.anmFiler), filer: fileList(d.filer),
     udskiftninger: (d.udskiftninger || []).map(u => ({ type: KTYPE[u.type] ? u.type : "", fjern: String(u.fjern || ""), aarsag: AARSAGER.includes(u.aarsag) ? u.aarsag : "",
       serie: String(u.serie || "").trim().slice(0, 60), brugt: false, restLevetid: null })),
     anm: d.anm ? String(d.anm) : null, observeret: isStamp(d.observeret) ? d.observeret : "", aabnet: isStamp(d.aabnet) ? d.aabnet : "",

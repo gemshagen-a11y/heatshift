@@ -29,7 +29,7 @@ async function uploadFiles(list) {
     delete f.blob;
   }
 }
-const plainFiles = list => (list || []).map(f => ({ id: f.id ?? null, name: f.name }));
+const plainFiles = list => (list || []).map(f => typeof f === "string" ? f : ({ id: f.id ?? null, name: f.name, ...(f.kf ? { kf: f.kf, size: f.size } : {}) }));
 const lineFiles = d => (d.linjer || []).flatMap(l => Object.values(l.filer || {}).flat());
 const draftUploads = d => [...d.anmFiler, ...d.filer, ...lineFiles(d)];
 const plainDraft = d => ({ ...d, anmFiler: plainFiles(d.anmFiler), filer: plainFiles(d.filer), nye: undefined,
@@ -53,17 +53,17 @@ const store = {
   rep(id) { return id ? reports.find(r => r.id === id) : null; },
   // mode "save" keeps the case in progress at ITS, "submit" sends it to control
   async create(d, mode) {
-    await uploadFiles(draftUploads(d));
+    await kladdeKlar(d); await uploadFiles(draftUploads(d));
     if (this.mode === "local") { const c = this.local(createCase(cases, plainDraft(d), "n" + Date.now(), mode, this.rep(d.anm))); cases.unshift(c); save(); return c; }
     const j = await api("POST", "api/cases", { draft: plainDraft(d), mode }); await this.load(); return cases.find(c => c.id === j.id);
   },
   async update(c, d, mode) {
-    await uploadFiles(draftUploads(d));
+    await kladdeKlar(d); await uploadFiles(draftUploads(d));
     if (this.mode === "local") return this.local(updateCase(cases, c, plainDraft(d), mode, this.rep(c.anm)));
     await api("POST", `api/cases/${encodeURIComponent(c.id)}/update`, { draft: plainDraft(d), mode, rev: c.rev }); await this.load(); return cases.find(x => x.id === c.id);
   },
   async resubmit(c, d) {
-    await uploadFiles(draftUploads(d));
+    await kladdeKlar(d); await uploadFiles(draftUploads(d));
     if (this.mode === "local") { const old = allFiles(c); return this.local(resubmitCase(cases, c, plainDraft(d), draftUploads(d).filter(f => !old.some(o => sameFile(o, f))), this.rep(c.anm))); }
     await api("POST", `api/cases/${encodeURIComponent(c.id)}/resubmit`, { draft: plainDraft(d), rev: c.rev }); await this.load(); return cases.find(x => x.id === c.id);
   },
@@ -931,17 +931,21 @@ function renderTilbud(body) {
 // ---------- SUPPLIER VIEW ----------
 let draft = null;
 const blankLine = () => ({ post: "", antal: 1, pris: 0, dok: {}, filer: {} });
+// Quantities are typed the Danish way: "1", "1,5" (a point is also read as the decimal sign). Anything else is not a number.
+const parseAntal = v => { const s = String(v ?? "").trim().replace(/\s/g, ""); return /^\d+([.,]\d+)?$/.test(s) ? Number(s.replace(",", ".")) : NaN; };
+const antalTxt = l => l.raw ?? (Number.isFinite(Number(l.antal)) && l.antal !== null ? String(l.antal).replace(".", ",") : "");
 const blankEst = () => ({ post: "", antal: 1, pris: 0 });
 function newDraft() { return { sagsnr: "", anlaeg: "", dato: TODAY, tid: "", anmelder: { type: "", navn: "", ref: "", siemens: "", siemensRef: "" }, type: "", fejl: null, start: "", slut: "", anmeldelse: "", arbejde: "", tekniker: "", linjer: [blankLine()], estimat: [], udskiftninger: [], anmFiler: [], filer: [], anm: null }; }
 const pl = (post, antal) => ({ ...blankLine(), post, antal, pris: POST[post].pris });
-function exampleDraft() { return { ...newDraft(), anlaeg: "I2", tid: "16:45", type: "Drift", anmelder: { type: "OCC", navn: "OCC, vagthavende", ref: "", siemens: "Ja", siemensRef: "" }, fejl: normFejl({ omraade: "Signal units", situation: "Acknowledgement light or light in bicycle symbol out" }), start: `${TODAY} 17:20`, slut: `${TODAY} 18:05`, anmeldelse: "Signal A1Cy på mast 3.1 viser ikke grønt.", arbejde: "LED-enhed (grøn) i cykelsignalet defekt. Udskiftet og testet.", tekniker: "Mads Krogh",
+// the example is from yesterday, so none of its times lie in the future
+function exampleDraft() { const y = addDays(TODAY, -1); return { ...newDraft(), dato: y, anlaeg: "I2", tid: "16:45", type: "Drift", anmelder: { type: "OCC", navn: "OCC, vagthavende", ref: "", siemens: "Ja", siemensRef: "" }, fejl: normFejl({ omraade: "Signal units", situation: "Acknowledgement light or light in bicycle symbol out" }), start: `${y} 17:20`, slut: `${y} 18:05`, anmeldelse: "Signal A1Cy på mast 3.1 viser ikke grønt.", arbejde: "LED-enhed (grøn) i cykelsignalet defekt. Udskiftet og testet.", tekniker: "Mads Krogh",
   linjer: [pl("x.4.1.3", 1), pl("x.5.3.34", 1), pl("x.5.1.3", 1)], udskiftninger: [{ type: "led", fjern: "I2/M3.1/2/G", aarsag: "Defekt komponent", serie: "", brugt: false, restLevetid: "" }], filer: [] }; }
 // A case opened from a fault report starts with the report's junction, time, reporter, description and category
 function draftFromReport(r) { const d = withReport(newDraft(), r); return { ...d, fejl: { ...r.fejl }, anmelder: { siemens: "", siemensRef: "", ...d.anmelder } }; }
 function editDraft(c) {
   // unsaved changes to this case from before a reload are picked up again
   const kept = storedDraft(c.id);
-  if (kept && kept.base === c.log.length) { toast("Dine ikke-gemte rettelser er hentet igen."); return { ...kept.d, nye: { filer: [], anmFiler: [] } }; }
+  if (kept && kept.base === c.log.length) { toast("Dine ikke-gemte rettelser er hentet igen."); const d = { ...kept.d }; d.nye = { filer: (d.filer || []).filter(f => f?.kf), anmFiler: (d.anmFiler || []).filter(f => f?.kf) }; return d; }
   const d = JSON.parse(JSON.stringify(c)); return { ...d, anmelder: { siemens: "", siemensRef: "", ...d.anmelder }, anmFiler: d.anmFiler || [], linjer: d.linjer.length ? d.linjer.map(({ post, antal, pris, dok, filer }) => ({ post, antal, pris, dok: dok || {}, filer: filer || {} })) : [blankLine()], estimat: (d.estimat || []).map(({ post, antal, pris }) => ({ post, antal, pris })), udskiftninger: d.udskiftninger || [], editId: c.id, retur: c.status === "retur", svar: "", nye: { filer: [], anmFiler: [] } }; }
 
 // ITS may edit a case while it is in progress, or after it has been returned; anything else drops the edit draft
@@ -962,9 +966,11 @@ function saveDraft() {
   if (!draft || (!draft.editId && !draftHas(draft))) return;
   if (draft.editId && !draftDirty) return;
   const base = draft.editId ? cases.find(c => c.id === draft.editId)?.log.length : undefined;
-  try { const d = plainDraft(draft); d.anmFiler = draft.editId ? d.anmFiler : []; d.filer = draft.editId ? d.filer : []; d.linjer = d.linjer.map(l => ({ ...l, filer: draft.editId ? l.filer : {} })); localStorage.setItem(DKEY(draft.editId), JSON.stringify({ tid: nowStamp(), base, d })); } catch (e) {}
+  // files are kept as references to the copies on the device (kf); their content is fetched again on restore
+  try { const d = plainDraft(draft); delete d.raw; localStorage.setItem(DKEY(draft.editId), JSON.stringify({ tid: nowStamp(), base, d })); } catch (e) {}
 }
-function clearDraft(id) { try { localStorage.removeItem(DKEY(id)); } catch (e) {} }
+// the copies of picked files on the device go with the draft
+function clearDraft(id) { try { const j = JSON.parse(localStorage.getItem(DKEY(id)) || "null"); if (j?.d) rydKladdeFiler(j.d); localStorage.removeItem(DKEY(id)); } catch (e) {} }
 function storedDraft(id) {
   try { const j = JSON.parse(localStorage.getItem(DKEY(id)) || "null"); if (!j?.d || !Array.isArray(j.d.linjer)) return null;
     if (!id && j.d.anm && reports.find(r => r.id === j.d.anm)?.sag) { clearDraft(); return null; }
@@ -982,7 +988,7 @@ function renderLev() {
   const retur = mine.filter(c => c.status === "retur").length, nyeAnm = reports.filter(r => !r.aabnet).length;
   setNav([["anm", "Fejlmeldinger", nyeAnm, nyeAnm > 0], ["mine", "Sager", retur, retur > 0]], state.vtab === "ny" ? "mine" : state.vtab, "vtab", async k => {
     if (state.vtab === "ny" && draftDirty && draft?.editId && !await askConfirm("Forlad sagen uden at gemme?", "Dine rettelser er gemt i denne browser og hentes igen, når du åbner sagen.", "Forlad", "Bliv")) return;
-    state.vtab = k; render(); });
+    state.vtab = k; if (k === "anm") state.rsel = null; render(); });
   app.innerHTML = `<div id="vbody"></div>`;
   const vb = document.getElementById("vbody");
   if (state.vtab === "mine") return renderMine(vb, mine);
@@ -1008,8 +1014,16 @@ function renderMine(vb, mine) {
     </div>` : `<div class="card empty">Ingen sager matcher filtrene.</div>`}</div></div>`;
   pane.bind(vb, () => renderMine(vb, mine), "vdetail");
   bindRtabs(vb);
-  document.getElementById("v-edit")?.addEventListener("click", () => { draft = editDraft(sel); draftDirty = false; state.tried = false; state.vtab = "ny"; render(); window.scrollTo(0, 0); });
-  document.getElementById("v-new").addEventListener("click", () => { if (draft?.editId) draft = null; state.vtab = "ny"; render(); window.scrollTo(0, 0); });
+  document.getElementById("v-edit")?.addEventListener("click", async () => { draft = editDraft(sel); draftDirty = false; state.tried = false; state.vtab = "ny"; await hentKladdeFiler(draft); render(); window.scrollTo(0, 0); });
+  document.getElementById("v-new").addEventListener("click", async () => {
+    if (draft?.editId) draft = null;
+    // a case started from a fault report: continue it, or discard it and start a manual case
+    if (draft?.anm) {
+      const nr = reports.find(r => r.id === draft.anm)?.nr || "fejlmeldingen";
+      const fortsaet = await askConfirm(`Du har en påbegyndt sag fra ${nr}`, "Vil du fortsætte den, eller kassere den og starte en ny sag uden fejlmelding?", "Fortsæt sagen", "Kassér og start ny");
+      if (!fortsaet) { clearDraft(); draft = null; draftDirty = false; }
+    }
+    state.vtab = "ny"; render(); window.scrollTo(0, 0); });
 }
 
 function renderForm(vb) {
@@ -1019,10 +1033,10 @@ function renderForm(vb) {
     <form class="form" id="vform" novalidate>
       ${retur ? `<div class="edit-banner card"><b>Du retter ${esc(draft.sagsnr)}, som bygherren har sendt retur:</b><span>"${esc(cases.find(c => c.id === draft.editId).log.filter(e => e.fra === BYG).pop()?.tekst)}"</span>
         <div class="field"><label for="f-svar">Dit svar til bygherren <span class="req">*</span></label><textarea id="f-svar" rows="2" maxlength="4000" placeholder="Fx: Fotos før udbedring og politiets kvittering er vedhæftet."></textarea></div></div>` : ""}
-      ${!editing && !draftHas(draft) && storedDraft() ? `<div class="edit-banner card"><b>Du har en kladde fra ${dkStamp(storedDraft().tid)}, som ikke blev gemt eller sendt.</b><span>Ny sag${storedDraft().d.anlaeg ? ` på ${esc(storedDraft().d.anlaeg)}` : ""}. Vedhæftede filer skal vælges igen.</span>
+      ${!editing && !draftHas(draft) && storedDraft() ? `<div class="edit-banner card"><b>Du har en kladde fra ${dkStamp(storedDraft().tid)}, som ikke blev gemt eller sendt.</b><span>Ny sag${storedDraft().d.anlaeg ? ` på ${esc(storedDraft().d.anlaeg)}` : ""}${kladdeFiler(storedDraft().d).length ? ` med ${kladdeFiler(storedDraft().d).length} ${kladdeFiler(storedDraft().d).length === 1 ? "fil" : "filer"}` : ""}.</span>
         <div class="row"><button type="button" class="btn primary" id="k-resume">Fortsæt kladden</button><button type="button" class="btn" id="k-drop">Kassér kladden</button></div></div>` : ""}
       ${editing && !retur ? `<div class="edit-banner card"><b>${esc(draft.sagsnr)} er i gang.</b><span>Gem undervejs. Sagen låses, når du sender den til kontrol.</span></div>` : ""}
-      ${draft.anm ? `<div class="note" style="margin:0"><b>Fra fejlmelding ${esc(fra?.nr || "")}</b>${fra ? ` · ${esc(fra.anmelder.org)}, ${esc(fra.kontakt.navn)} · fejlmeldt ${dkStamp(fra.tid)}` : ""}. Kryds, tidspunkt, anmelder og beskrivelse kommer fra fejlmeldingen.</div>` : ""}
+      ${draft.anm ? `<div class="note" style="margin:0"><b>Fra fejlmelding ${esc(fra?.nr || "")}</b>${fra ? ` · fejlmeldt ${dkStamp(fra.tid)}` : ""}</div>` : ""}
       <fieldset><legend>Sag</legend><div class="fgrid">
         <div class="field"><span class="lbl">Sagsnummer</span><b class="mono fval" id="f-sagsnr">${esc(editing ? draft.sagsnr : nextSagsnr(cases))}</b></div>
         <div class="field"><label for="f-anlaeg">Anlæg <span class="req">*</span></label><select id="f-anlaeg" ${dis}><option value="">Vælg anlæg…</option>${KOMMUNER.map(k => `<optgroup label="${k}">${ANLAEG.filter(a => a.kommune === k).map(a => `<option value="${esc(a.kode)}">${esc(a.kode)} – ${esc(a.navn)}</option>`).join("")}</optgroup>`).join("")}</select></div>
@@ -1036,17 +1050,17 @@ function renderForm(vb) {
         <div class="field"><label for="f-anm-navn">Navn og evt. afdeling <span class="req">*</span></label><input type="text" id="f-anm-navn" maxlength="150" placeholder="Fx Herlev Kommune, Vej & Park" ${ro}></div>
         <div class="field"><label for="f-anm-ref">Anmelders reference <span class="req" id="ref-req" hidden>*</span></label><input type="text" id="f-anm-ref" maxlength="60" placeholder="Fx politiets j.nr." ${ro}></div>
         <div class="field wide" id="occ-box" hidden>
-          <div class="flash" role="status"><b>Husk, fejlen skal være meldt til Siemens Customer Support først.</b></div>
+          <div class="flash" role="status" id="siemens-flash"><b>Husk, fejlen skal være meldt til Siemens Customer Support først.</b></div>
           <div class="fgrid" style="margin-top:10px">
             <div class="field"><label for="f-siemens">Anmeldt til Siemens Customer Support? <span class="req">*</span></label><select id="f-siemens"><option value="">Vælg…</option>${SIEMENS.map(x => `<option>${x}</option>`).join("")}</select></div>
-            <div class="field"><label for="f-siemens-ref">Siemens sagsnummer</label><input type="text" id="f-siemens-ref" placeholder="Hvis det er oplyst"></div>
+            <div class="field"><label for="f-siemens-ref">Siemens sagsnummer</label><input type="text" id="f-siemens-ref" maxlength="60" placeholder="Hvis det er oplyst"></div>
           </div></div>
         <div class="field"><label for="f-omr">Anlægsdel <span class="req" id="omr-req">*</span></label><select id="f-omr"><option value="">Vælg…</option>${OMRAADER.map(o => `<option>${esc(o)}</option>`).join("")}</select></div>
         <div class="field fsit"><label for="f-sit">Fejltype (Appendix A) <span class="req" id="sit-req">*</span></label><select id="f-sit"></select></div>
         <div class="field wide"><span class="hint" id="klasse-info"></span></div>
         <div class="field wide"><label for="f-anmeldelse">Beskrivelse af anmeldelsen <span class="req">*</span></label><textarea id="f-anmeldelse" rows="2" maxlength="4000" ${ro}></textarea></div>
         ${fra?.filer?.length ? `<div class="field wide"><span class="lbl">Filer fra fejlmeldingen</span>${filesHtml(fra.filer)}</div>` : ""}
-        <div class="field wide" id="anmdoc-field" ${draft.anm ? "hidden" : ""}><label for="f-anmfiler">Dokumentation for anmeldelsen <span class="req" id="anmdoc-req">*</span></label><label class="filebtn"><input type="file" id="f-anmfiler" multiple><span>Vælg filer</span></label>
+        <div class="field wide" id="anmdoc-field" ${draft.anm ? "hidden" : ""}><label for="f-anmfiler">Dokumentation for anmeldelsen <span class="req" id="anmdoc-req">*</span></label><label class="filebtn"><input type="file" id="f-anmfiler" multiple accept="${FIL_ACCEPT}"><span>Vælg filer</span></label>
           <span class="hint" id="anmdoc-hint"></span>
           <ul class="files" id="anmfile-list" style="margin-top:6px"></ul></div>
       </div></fieldset>
@@ -1071,12 +1085,12 @@ function renderForm(vb) {
         <button type="button" class="btn small" id="add-udsk" style="margin-top:8px">+ Tilføj udskiftet komponent</button>
       </fieldset>
       <fieldset><legend>Dokumentation for udført arbejde <span class="req" id="filer-req">*</span></legend>
-        <div class="field"><label for="f-filer">Fotos, målinger, rapporter <span id="filer-hint">(mindst én fil)</span></label><label class="filebtn"><input type="file" id="f-filer" multiple><span>Vælg filer</span></label></div>
+        <div class="field"><label for="f-filer">Fotos, målinger, rapporter <span id="filer-hint">(mindst én fil)</span></label><label class="filebtn"><input type="file" id="f-filer" multiple accept="${FIL_ACCEPT}"><span>Vælg filer</span></label></div>
         <ul class="files" id="file-list" style="margin-top:8px"></ul>
       </fieldset>
       <div class="row card" style="padding:12px 16px"><button type="submit" class="btn primary" id="f-submit" data-label="${retur ? "Genindsend sag" : "Send til kontrol"}">${retur ? "Genindsend sag" : "Send til kontrol"}</button>
         ${retur ? "" : `<button type="button" class="btn" id="f-save">Gem${editing ? "" : " som igangværende sag"}</button>`}
-        ${editing ? `<button type="button" class="btn" id="f-cancel">Annullér</button>` : draft.anm ? `<button type="button" class="btn" id="f-cancel">Annullér</button>` : `<button type="button" class="btn" id="f-clear">Ryd formular</button><button type="button" class="btn link" id="f-example">Udfyld eksempel</button>`}</div>
+        ${editing ? `<button type="button" class="btn" id="f-cancel">Annullér</button>` : draft.anm ? `<button type="button" class="btn" id="f-cancel">Annullér</button>` : `<button type="button" class="btn" id="f-clear">Ryd formular</button>${store.mode === "server" ? "" : `<button type="button" class="btn link" id="f-example">Udfyld eksempel</button>`}`}</div>
     </form>
     <aside class="card sticky-side"><div class="card-h">${ico("ready")}<h2>Klar til at sende?</h2></div><div class="card-b" id="pre"></div></aside>
     <div class="mbar" id="mbar" hidden><span id="mbar-t"></span><button type="button" class="btn small" id="mbar-go">Gå til næste</button></div>
@@ -1116,11 +1130,11 @@ function lineDocForm(l, i, k, masts) {
   const parts = [];
   if (k.mast) for (let j = 0; j < mastAntal(l); j++) parts.push(field(`Mast nr.${mastAntal(l) > 1 ? ` (${j + 1})` : ""}`, mastSel((d.master || [])[j], `id="ld-${i}-mast-${j}" data-ld="${i}" data-lk="master" data-lj="${j}"`, `Mast nr. ${j + 1}, post ${l.post}`)));
   if (k.fraTil) { parts.push(field("Kabel fra mast nr.", mastSel(d.fra, `id="ld-${i}-fra" data-ld="${i}" data-lk="fra"`, `Fra mast, post ${l.post}`))); parts.push(field("Til mast nr.", mastSel(d.til, `id="ld-${i}-til" data-ld="${i}" data-lk="til"`, `Til mast, post ${l.post}`))); }
-  if (k.retning) parts.push(field("Retning / høj-lav", `<input type="text" id="ld-${i}-retning" data-ld="${i}" data-lk="retning" value="${esc(d.retning || "")}" placeholder="Fx mod nord, høj">`));
-  if (k.sn) { parts.push(field("Serienr. defekt enhed", `<input type="text" id="ld-${i}-snGl" data-ld="${i}" data-lk="snGl" value="${esc(d.snGl || "")}">`)); parts.push(field("Serienr. ny enhed", `<input type="text" id="ld-${i}-snNy" data-ld="${i}" data-lk="snNy" value="${esc(d.snNy || "")}">`)); }
+  if (k.retning) parts.push(field("Retning / høj-lav", `<input type="text" id="ld-${i}-retning" data-ld="${i}" data-lk="retning" maxlength="80" value="${esc(d.retning || "")}" placeholder="Fx mod nord, høj">`));
+  if (k.sn) { parts.push(field("Serienr. defekt enhed", `<input type="text" id="ld-${i}-snGl" data-ld="${i}" data-lk="snGl" maxlength="60" value="${esc(d.snGl || "")}">`)); parts.push(field("Serienr. ny enhed", `<input type="text" id="ld-${i}-snNy" data-ld="${i}" data-lk="snNy" maxlength="60" value="${esc(d.snNy || "")}">`)); }
   k.filer.forEach(f => { const list = l.filer?.[f] || [];
-    parts.push(`<div class="field"><label>${esc(FILTYPER[f])} <span class="req">*</span></label><label class="filebtn"><input type="file" multiple id="ld-${i}-${f}" data-lf="${i}" data-kind="${f}" aria-label="${esc(FILTYPER[f])}, post ${l.post}"><span>Vælg filer</span></label>
-      ${list.length ? `<ul class="files">${list.map((x, j) => `<li>${fileChip(x)} <button type="button" class="btn link" data-lfdel="${i}|${f}|${j}" aria-label="Fjern ${esc(fileRef(x).name)}" style="padding:0 2px">×</button></li>`).join("")}</ul>` : ""}</div>`); });
+    parts.push(`<div class="field"><label>${esc(FILTYPER[f])} <span class="req">*</span></label><label class="filebtn"><input type="file" multiple accept="${FIL_ACCEPT}" id="ld-${i}-${f}" data-lf="${i}" data-kind="${f}" aria-label="${esc(FILTYPER[f])}, post ${l.post}"><span>Vælg filer</span></label>
+      ${list.length ? `<ul class="files">${list.map((x, j) => { const ny = !draft.retur || x.kf || x.blob; return `<li>${draft.retur && ny ? "Ny: " : ""}${fileChip(x)}${ny ? ` <button type="button" class="btn link fdel" data-lfdel="${i}|${f}|${j}" aria-label="Fjern ${esc(fileRef(x).name)}">×</button>` : ""}</li>`; }).join("")}</ul>` : ""}</div>`); });
   return `<div class="ldoc-form"><b>Dokumentation for ${esc(l.post)}</b>${POST_KTYPE[l.post] ? `<span class="hint">Mast, signalhoved og serienumre angives under Udskiftede komponenter.</span>` : ""}<div class="fgrid">${parts.join("")}</div></div>`;
 }
 function renderLines() {
@@ -1129,9 +1143,9 @@ function renderLines() {
     const p = POST[l.post], k = p ? dokKrav(l.post) : null;
     const main = `<tr id="line-${i}">
       <td><select id="ln-${i}-post" data-i="${i}" data-k="post" aria-label="Post linje ${i + 1}"><option value="">Vælg post…</option>${Object.entries(KATEGORIER).map(([kat, navn]) => `<optgroup label="${esc(navn)}">${POSTER.filter(o => o.kategori === kat && o.perSag).map(o => `<option value="${o.nr}" ${o.nr === l.post ? "selected" : ""}>${o.nr} ${esc(o.tekst)}</option>`).join("")}</optgroup>`).join("")}</select></td>
-      <td style="white-space:nowrap"><input type="number" min="0" max="${MAKS_ANTAL}" step="${p && HELE_ENHEDER.includes(p.enhed) ? 1 : "any"}" id="ln-${i}-antal" data-i="${i}" data-k="antal" value="${l.antal}" aria-label="Antal linje ${i + 1}"> <span style="font-size:13px;color:var(--muted)">${esc(p?.enhed || "")}</span></td>
-      <td class="r num">${p ? kr(p.pris) : "–"}</td>
-      <td class="r num" id="ls-${i}">${kr(lineSum(l))}</td>
+      <td style="white-space:nowrap" data-l="Antal"><input type="text" class="antal" inputmode="${p && HELE_ENHEDER.includes(p.enhed) ? "numeric" : "decimal"}" maxlength="8" autocomplete="off" id="ln-${i}-antal" data-i="${i}" data-k="antal" value="${esc(antalTxt(l))}" aria-label="Antal linje ${i + 1}"> <span style="font-size:13px;color:var(--muted)">${esc(p?.enhed || "")}</span></td>
+      <td class="r num" data-l="Enhedspris">${p ? kr(p.pris) : "–"}</td>
+      <td class="r num" id="ls-${i}" data-l="Beløb">${kr(lineSum(l))}</td>
       <td style="white-space:nowrap">${p ? `<button type="button" class="btn link" data-pinfo="${i}" aria-expanded="${!!state.pinfo[i]}" aria-label="Beskrivelse af post ${l.post}" title="Beskrivelse af posten">ⓘ</button>` : ""}<button type="button" class="btn link" data-del="${i}" aria-label="Fjern linje ${i + 1}">Fjern</button></td></tr>`;
     const info = p && state.pinfo[i] ? `<tr class="subrow"><td colspan="5">${postInfoHtml(l.post)}</td></tr>` : "";
     const doc = k && (k.filer.length || k.mast || k.fraTil) ? `<tr class="subrow"><td colspan="5">${lineDocForm(l, i, k, masts)}</td></tr>` : "";
@@ -1143,8 +1157,8 @@ function renderLines() {
 function renderEst() {
   document.getElementById("est-body").innerHTML = draft.estimat.map((l, i) => `<tr>
       <td><select data-ei="${i}" data-ek="post" aria-label="Post i estimatet, linje ${i + 1}"><option value="">Vælg post…</option>${Object.entries(KATEGORIER).map(([kat, navn]) => `<optgroup label="${esc(navn)}">${POSTER.filter(o => o.kategori === kat && o.perSag).map(o => `<option value="${o.nr}" ${o.nr === l.post ? "selected" : ""}>${o.nr} ${esc(o.tekst)}</option>`).join("")}</optgroup>`).join("")}</select></td>
-      <td style="white-space:nowrap"><input type="number" min="0" step="any" data-ei="${i}" data-ek="antal" value="${l.antal}" aria-label="Anslået antal, linje ${i + 1}"> <span style="font-size:13px;color:var(--muted)">${esc(POST[l.post]?.enhed || "")}</span></td>
-      <td class="r num" id="es-${i}">${kr(lineSum(l))}</td>
+      <td style="white-space:nowrap" data-l="Antal"><input type="text" class="antal" inputmode="decimal" maxlength="8" autocomplete="off" data-ei="${i}" data-ek="antal" value="${esc(antalTxt(l))}" aria-label="Anslået antal, linje ${i + 1}"> <span style="font-size:13px;color:var(--muted)">${esc(POST[l.post]?.enhed || "")}</span></td>
+      <td class="r num" id="es-${i}" data-l="Beløb">${kr(lineSum(l))}</td>
       <td><button type="button" class="btn link" data-edel="${i}" aria-label="Fjern linje ${i + 1} fra estimatet">Fjern</button></td></tr>`).join("") || `<tr><td colspan="4" class="hint">Intet estimat.</td></tr>`;
   document.getElementById("est-total").textContent = kr(draft.estimat.reduce((t, l) => t + lineSum(l), 0));
 }
@@ -1154,13 +1168,21 @@ function renderFiles() {
   for (const [key, el] of Object.entries(FILE_LISTS)) {
     const nye = draft.editId ? draft.nye[key] : draft[key];
     const existing = draft.editId ? draft[key].filter(f => !nye.includes(f)) : [];
-    document.getElementById(el).innerHTML = existing.map(f => `<li>${fileChip(f)}</li>`).join("") + nye.map((f, i) => `<li>${draft.editId ? "Ny: " : ""}${fileChip(f)} <button type="button" class="btn link" data-delfile="${i}" data-key="${key}" aria-label="Fjern ${esc(f)}" style="padding:0 2px">×</button></li>`).join("");
+    document.getElementById(el).innerHTML = existing.map(f => `<li>${fileChip(f)}</li>`).join("") + nye.map((f, i) => `<li>${draft.editId ? "Ny: " : ""}${fileChip(f)} <button type="button" class="btn link fdel" data-delfile="${i}" data-key="${key}" aria-label="Fjern ${esc(fileRef(f).name)}">×</button></li>`).join("");
   }
 }
 // Rows for replaced components: one per component post on the invoice, filled in by ITS
-const udskKrav = () => { const k = {}; draft.linjer.forEach(l => { const t = POST_KTYPE[l.post]; if (t) k[t] = (k[t] || 0) + Math.round(l.antal || 0); }); return k; };
+// at most 50 rows per type are made; a larger quantity is checked by the rules, not by a wall of rows
+const udskKrav = () => { const k = {}; draft.linjer.forEach(l => { const t = POST_KTYPE[l.post]; if (t && !antalProblem(l)) k[t] = Math.min(50, (k[t] || 0) + Math.round(Number(l.antal))); }); return k; };
+const tomUdsk = u => !u.fjern && !u.aarsag && !u.serie;
 function syncUdsk() {
-  Object.entries(udskKrav()).forEach(([t, n]) => { for (let i = draft.udskiftninger.filter(u => u.type === t).length; i < n; i++) draft.udskiftninger.push({ type: t, fjern: "", aarsag: "", serie: "", brugt: false, restLevetid: "" }); });
+  const krav = udskKrav();
+  // rows nobody has filled in are removed again when the quantity goes down
+  for (const t of new Set(draft.udskiftninger.map(u => u.type).filter(Boolean))) {
+    let n = draft.udskiftninger.filter(u => u.type === t).length;
+    for (let i = draft.udskiftninger.length - 1; i >= 0 && n > (krav[t] || 0); i--) if (draft.udskiftninger[i].type === t && tomUdsk(draft.udskiftninger[i])) { draft.udskiftninger.splice(i, 1); n--; }
+  }
+  Object.entries(krav).forEach(([t, n]) => { for (let i = draft.udskiftninger.filter(u => u.type === t).length; i < n; i++) draft.udskiftninger.push({ type: t, fjern: "", aarsag: "", serie: "", brugt: false, restLevetid: "" }); });
 }
 function renderUdsk() {
   const box = document.getElementById("udsk-box");
@@ -1169,14 +1191,14 @@ function renderUdsk() {
     : "";
   if (!draft.anlaeg) { box.innerHTML = intro + `<p class="hint" style="margin:0">Vælg anlæg først.</p>`; return; }
   const reg = register(cases, currentDraftCase());
-  box.innerHTML = intro + (draft.udskiftninger.length ? `<div class="tbl-wrap"><table class="lines">
+  box.innerHTML = intro + (draft.udskiftninger.length ? `<div class="tbl-wrap"><table class="lines udsk">
     <thead><tr><th>Type</th><th>Komponent på ${esc(draft.anlaeg)}</th><th>Årsag</th><th>Nyt serienr.</th><th></th></tr></thead>
     <tbody>${draft.udskiftninger.map((u, i) => { const k = reg.get(u.fjern); return `<tr>
-      <td><select id="u-${i}-type" data-u="${i}" data-uk="type" aria-label="Komponenttype ${i + 1}"><option value="">Vælg…</option>${[...new Set(KOMPONENTTYPER.map(t => t.gruppe))].map(g => `<optgroup label="${esc(g)}">${KOMPONENTTYPER.filter(t => t.gruppe === g).map(t => `<option value="${t.id}" ${t.id === u.type ? "selected" : ""}>${esc(t.navn)}</option>`).join("")}</optgroup>`).join("")}</select></td>
-      <td><select id="u-${i}-fjern" data-u="${i}" data-uk="fjern" aria-label="Udskiftet komponent ${i + 1}" ${u.type ? "" : "disabled"}><option value="">Vælg position…</option>${aktive(reg, draft.anlaeg, u.type).map(c => `<option value="${esc(c.id)}" ${c.id === u.fjern ? "selected" : ""}>${esc(c.pos)} · SN ${esc(c.serie)}</option>`).join("")}</select>
+      <td data-l="Type"><select id="u-${i}-type" data-u="${i}" data-uk="type" aria-label="Komponenttype ${i + 1}"><option value="">Vælg…</option>${[...new Set(KOMPONENTTYPER.map(t => t.gruppe))].map(g => `<optgroup label="${esc(g)}">${KOMPONENTTYPER.filter(t => t.gruppe === g).map(t => `<option value="${t.id}" ${t.id === u.type ? "selected" : ""}>${esc(t.navn)}</option>`).join("")}</optgroup>`).join("")}</select></td>
+      <td data-l="Komponent"><select id="u-${i}-fjern" data-u="${i}" data-uk="fjern" aria-label="Udskiftet komponent ${i + 1}" ${u.type ? "" : "disabled"}><option value="">Vælg position…</option>${aktive(reg, draft.anlaeg, u.type).map(c => `<option value="${esc(c.id)}" ${c.id === u.fjern ? "selected" : ""}>${esc(c.pos)} · SN ${esc(c.serie)}</option>`).join("")}</select>
         ${k ? `<small class="hint" style="display:block;margin-top:4px">Installeret ${dk(k.installeret)} (${fmtAge(monthsBetween(k.installeret, draft.dato || TODAY))}) · ${underGaranti(k, draft.dato || TODAY) ? `<b style="color:var(--warning)">under garanti til ${dk(k.garantiTil)}</b>` : "garanti udløbet"}</small>` : ""}</td>
-      <td><select id="u-${i}-aarsag" data-u="${i}" data-uk="aarsag" aria-label="Årsag ${i + 1}"><option value="">Vælg…</option>${AARSAGER.map(x => `<option ${x === u.aarsag ? "selected" : ""}>${x}</option>`).join("")}</select></td>
-      <td><input type="text" id="u-${i}-serie" data-u="${i}" data-uk="serie" value="${esc(u.serie)}" placeholder="${KTYPE[u.type]?.sn ? "SN på ny komponent" : "SN (valgfrit)"}" aria-label="Nyt serienummer ${i + 1}"></td>
+      <td data-l="Årsag"><select id="u-${i}-aarsag" data-u="${i}" data-uk="aarsag" aria-label="Årsag ${i + 1}"><option value="">Vælg…</option>${AARSAGER.map(x => `<option ${x === u.aarsag ? "selected" : ""}>${x}</option>`).join("")}</select></td>
+      <td data-l="Nyt serienr."><input type="text" id="u-${i}-serie" data-u="${i}" data-uk="serie" maxlength="60" value="${esc(u.serie)}" placeholder="${KTYPE[u.type]?.sn ? "SN på ny komponent" : "SN (valgfrit)"}" aria-label="Nyt serienummer ${i + 1}"></td>
       <td><button type="button" class="btn link" data-udel="${i}" aria-label="Fjern udskiftning ${i + 1}">Fjern</button></td></tr>`; }).join("")}</tbody></table></div>` : "");
 }
 
@@ -1195,7 +1217,8 @@ function renderFejl() {
 
 function currentDraftCase() {
   const orig = draft.editId && cases.find(c => c.id === draft.editId);
-  return { ...draft, linjer: draft.linjer.filter(l => l.post), id: draft.editId || "__draft", seq: orig ? orig.seq : Infinity };
+  // a warranty case has no invoice and an inspection no fault type, whatever was filled in before the type was chosen
+  return { ...draft, linjer: draft.type === "Garanti" ? [] : draft.linjer.filter(l => l.post), fejl: draft.type === "Eftersyn" ? null : draft.fejl, anmFiler: draft.type === "Eftersyn" ? [] : draft.anmFiler, id: draft.editId || "__draft", seq: orig ? orig.seq : Infinity };
 }
 // ---------- WHAT IS MISSING ----------
 // Each missing or wrong item names its control. A control is marked red with a short explanation once
@@ -1245,6 +1268,7 @@ function preCheck() {
   document.getElementById("filer-hint").textContent = lineDocs ? "(valgfrit, posterne har deres egen dokumentation)" : "";
   const occ = document.getElementById("occ-box"), isOcc = draft.anmelder.type === "OCC";
   if (occ.hidden === isOcc) occ.hidden = !isOcc;
+  document.getElementById("siemens-flash").hidden = draft.anmelder.siemens === "Ja";
 
   // marks and explanations at the controls
   const form = document.getElementById("vform");
@@ -1280,7 +1304,7 @@ function preCheck() {
 
   // send button and the bar on phones
   const sb = document.getElementById("f-submit");
-  sb.textContent = `${sb.dataset.label}${n ? ` · ${n} mangler` : ""}`;
+  sb.textContent = sb.dataset.label;
   const bar = document.getElementById("mbar");
   if (bar) { bar.hidden = !n; document.getElementById("mbar-t").textContent = `${n} ${n === 1 ? "ting mangler" : "ting mangler"}`; bar.dataset.first = items[0]?.id || ""; }
   return { miss, blockers, first: items[0]?.id };
@@ -1305,11 +1329,11 @@ function bindForm() {
     const t = e.target;
     if (map[t.id]) { map[t.id](t.value); if (t.id === "f-anlaeg") { draft.udskiftninger.forEach(u => u.fjern = ""); draft.linjer.forEach(l => { l.dok = {}; }); renderUdsk(); renderLines(); } preCheck(); return; }
     if (t.dataset.lk && t.tagName === "INPUT") { const l = draft.linjer[+t.dataset.ld]; (l.dok ||= {})[t.dataset.lk] = t.value; preCheck(); return; }
-    if (t.dataset.ek === "antal") { const l = draft.estimat[+t.dataset.ei]; l.antal = parseFloat(t.value) || 0; document.getElementById("es-" + t.dataset.ei).textContent = kr(lineSum(l)); document.getElementById("est-total").textContent = kr(draft.estimat.reduce((x, y) => x + lineSum(y), 0)); return; }
+    if (t.dataset.ek === "antal") { const l = draft.estimat[+t.dataset.ei]; l.raw = t.value; l.antal = parseAntal(t.value); document.getElementById("es-" + t.dataset.ei).textContent = kr(lineSum(l)); document.getElementById("est-total").textContent = kr(draft.estimat.reduce((x, y) => x + lineSum(y), 0)); return; }
     if (t.dataset.uk === "serie") { draft.udskiftninger[+t.dataset.u][t.dataset.uk] = t.value; preCheck(); return; }
     if (t.name === "f-type") { draft.type = t.value; document.getElementById("est-fs").hidden = draft.type !== "Skade"; renderFejl(); preCheck(); return; }
     if (t.dataset.k === "antal") {
-      const l = draft.linjer[+t.dataset.i]; l.antal = parseFloat(t.value) || 0;
+      const l = draft.linjer[+t.dataset.i]; l.raw = t.value; l.antal = parseAntal(t.value);
       document.getElementById("ls-" + t.dataset.i).textContent = kr(lineSum(l));
       document.getElementById("lines-total").textContent = kr(total(draft));
       preCheck();
@@ -1317,17 +1341,17 @@ function bindForm() {
   });
   f.addEventListener("change", e => {
     const t = e.target;
-    if (t.dataset.k === "post") { const l = draft.linjer[+t.dataset.i]; l.post = t.value; l.pris = POST[t.value]?.pris || 0; l.dok = {}; l.filer = {}; syncUdsk(); renderLines(); renderUdsk(); preCheck(); }
-    if (t.dataset.k === "antal") { syncUdsk(); renderLines(); renderUdsk(); preCheck(); }
+    const igen = () => setTimeout(() => { const a = document.activeElement?.id; syncUdsk(); renderLines(); renderUdsk(); preCheck(); if (a) document.getElementById(a)?.focus(); }, 0);
+    if (t.dataset.k === "post") { const l = draft.linjer[+t.dataset.i]; l.post = t.value; l.pris = POST[t.value]?.pris || 0; l.dok = {}; l.filer = {}; state.touched.add(t.id); igen(); }
+    if (t.dataset.k === "antal") { const l = draft.linjer[+t.dataset.i]; if (Number.isFinite(l.antal)) delete l.raw; state.touched.add(t.id); igen(); }
     if (t.dataset.lk && t.tagName === "SELECT") {
       const l = draft.linjer[+t.dataset.ld]; l.dok ||= {};
       if (t.dataset.lk === "master") { l.dok.master ||= []; l.dok.master[+t.dataset.lj] = t.value; } else l.dok[t.dataset.lk] = t.value;
       preCheck();
     }
     if (t.dataset.lf) {
-      const l = draft.linjer[+t.dataset.lf]; l.filer ||= {};
-      (l.filer[t.dataset.kind] ||= []).push(...[...t.files].map(x => ({ id: null, name: x.name, blob: x })));
-      renderLines(); preCheck();
+      const l = draft.linjer[+t.dataset.lf], kind = t.dataset.kind, files = [...t.files]; t.value = ""; l.filer ||= {};
+      vaelgFiler(files, l.filer[kind] || []).then(({ ok, fejl }) => { (l.filer[kind] ||= []).push(...ok); draftDirty = true; renderLines(); preCheck(); if (fejl.length) toast(fejl.join(". ") + "."); });
     }
     if (t.dataset.ek === "post") { const l = draft.estimat[+t.dataset.ei]; l.post = t.value; l.pris = POST[t.value]?.pris || 0; renderEst(); }
     if (t.id === "f-dato") renderUdsk();
@@ -1339,10 +1363,8 @@ function bindForm() {
       renderUdsk(); preCheck();
     }
     if (t.id === "f-filer" || t.id === "f-anmfiler") {
-      const key = t.id === "f-filer" ? "filer" : "anmFiler";
-      const picked = [...t.files].map(x => ({ id: null, name: x.name, blob: x })); t.value = "";
-      draft[key].push(...picked); if (draft.editId) draft.nye[key].push(...picked);
-      renderFiles(); preCheck();
+      const key = t.id === "f-filer" ? "filer" : "anmFiler", files = [...t.files]; t.value = "";
+      vaelgFiler(files, draft[key]).then(({ ok, fejl }) => { draft[key].push(...ok); if (draft.editId) draft.nye[key].push(...ok); draftDirty = true; renderFiles(); preCheck(); if (fejl.length) toast(fejl.join(". ") + "."); });
     }
   });
   f.addEventListener("click", e => {
@@ -1351,7 +1373,7 @@ function bindForm() {
     const pi = e.target.closest("[data-pinfo]");
     if (pi) { state.pinfo[pi.dataset.pinfo] = !state.pinfo[pi.dataset.pinfo]; renderLines(); }
     const lfd = e.target.closest("[data-lfdel]");
-    if (lfd) { const [i, kind, j] = lfd.dataset.lfdel.split("|"); draft.linjer[+i].filer[kind].splice(+j, 1); renderLines(); preCheck(); }
+    if (lfd) { const [i, kind, j] = lfd.dataset.lfdel.split("|"); const [x] = draft.linjer[+i].filer[kind].splice(+j, 1); if (x?.kf) tDel("kladde", x.kf).catch(() => {}); draftDirty = true; renderLines(); preCheck(); }
     const ed = e.target.closest("[data-edel]");
     if (ed) { draft.estimat.splice(+ed.dataset.edel, 1); renderEst(); }
     const du = e.target.closest("[data-udel]");
@@ -1362,23 +1384,24 @@ function bindForm() {
       const list = draft.editId ? draft.nye[key] : draft[key];
       const [name] = list.splice(+df.dataset.delfile, 1);
       if (draft.editId) draft[key].splice(draft[key].lastIndexOf(name), 1);
+      if (name?.kf) tDel("kladde", name.kf).catch(() => {}); draftDirty = true;
       renderFiles(); preCheck();
     }
   });
   document.getElementById("add-udsk").addEventListener("click", () => { draft.udskiftninger.push({ type: "", fjern: "", aarsag: "", serie: "", brugt: false, restLevetid: "" }); renderUdsk(); preCheck(); });
   document.getElementById("add-line").addEventListener("click", () => { draft.linjer.push(blankLine()); renderLines(); preCheck(); });
   document.getElementById("add-est").addEventListener("click", () => { draft.estimat.push(blankEst()); renderEst(); });
-  document.getElementById("k-resume")?.addEventListener("click", () => { draft = { ...newDraft(), ...storedDraft().d }; state.tried = false; state.pinfo = {}; render(); });
+  document.getElementById("k-resume")?.addEventListener("click", async () => { draft = { ...newDraft(), ...storedDraft().d }; state.tried = false; state.pinfo = {}; const tabt = await hentKladdeFiler(draft); render(); if (tabt) toast(`${tabt} ${tabt === 1 ? "fil" : "filer"} kunne ikke hentes fra enheden og skal vælges igen.`); });
   document.getElementById("k-drop")?.addEventListener("click", async () => { if (await askConfirm("Kassér kladden?", "Kladden kan ikke hentes igen.", "Kassér")) { clearDraft(); render(); } });
   document.getElementById("f-clear")?.addEventListener("click", async () => { if (draftHas(draft) && !await askConfirm("Ryd formularen?", "Alt, du har skrevet, bliver slettet.", "Ryd formularen")) return; clearDraft(); draft = newDraft(); draftDirty = false; state.tried = false; state.pinfo = {}; fillForm(); });
-  document.getElementById("f-example")?.addEventListener("click", () => { draft = exampleDraft(); state.tried = false; state.pinfo = {}; fillForm(); });
+  document.getElementById("f-example")?.addEventListener("click", async () => { if (draftHas(draft) && !await askConfirm("Erstat det, du har skrevet?", "Eksemplet erstatter alt i formularen.", "Udfyld eksempel")) return; draft = exampleDraft(); draftDirty = true; state.tried = false; state.pinfo = {}; fillForm(); });
   const leave = async () => {
     const back = draft.anm && !draft.editId ? "anm" : "mine";
-    if (draftDirty && !await askConfirm(draft.editId ? "Forlad sagen uden at gemme?" : "Annullér den nye sag?", draft.editId ? "Dine rettelser bliver ikke gemt." : "Det, du har skrevet, bliver slettet.", draft.editId ? "Forlad" : "Annullér sagen", "Bliv")) return;
+    if (draftDirty && !await askConfirm(draft.editId ? "Kassér dine rettelser?" : "Annullér den nye sag?", draft.editId ? "Sagen beholdes, som den var, før du begyndte at rette." : "Det, du har skrevet, bliver slettet.", draft.editId ? "Kassér rettelserne" : "Annullér sagen", "Bliv")) return;
     clearDraft(draft.editId); draft = null; draftDirty = false; state.tried = false; state.pinfo = {}; state.vtab = back; render(); window.scrollTo(0, 0);
   };
   document.getElementById("f-cancel")?.addEventListener("click", leave);
-  bindCrumbs(document.getElementById("vbody"), () => { if (draft?.editId || draft?.anm) return leave(); state.vtab = "mine"; render(); });
+  bindCrumbs(document.getElementById("vbody"), () => { if (draft?.anm && !draft.editId) return leave(); state.vtab = "mine"; render(); window.scrollTo(0, 0); });
   // Saving keeps the case in progress; only the case number and junction are needed
   document.getElementById("f-save")?.addEventListener("click", async () => {
     if (dropStaleEdit()) return render();
@@ -1420,12 +1443,13 @@ let tilsyn = [];
 const KEY_T = "signalservice-tilsyn-v1";
 const tUid = () => `t-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 // IndexedDB with a memory fallback (private windows and some previews have no IndexedDB)
-const tdb = { db: null, mem: { fotos: new Map(), udbakke: new Map() }, ok: true };
+const tdb = { db: null, mem: { fotos: new Map(), udbakke: new Map(), kladde: new Map() }, ok: true };
 function tdbOpen() {
   return new Promise((ok, bad) => {
     if (tdb.db) return ok(tdb.db);
-    let o; try { o = indexedDB.open("signalservice-tilsyn", 1); } catch (e) { return bad(e); }
-    o.onupgradeneeded = () => { o.result.createObjectStore("fotos", { keyPath: "id" }); o.result.createObjectStore("udbakke", { keyPath: "id" }); };
+    // version 2 adds "kladde": files picked for a case or fault report that is not sent yet
+    let o; try { o = indexedDB.open("signalservice-tilsyn", 2); } catch (e) { return bad(e); }
+    o.onupgradeneeded = () => { ["fotos", "udbakke", "kladde"].forEach(n => { if (!o.result.objectStoreNames.contains(n)) o.result.createObjectStore(n, { keyPath: "id" }); }); };
     o.onsuccess = () => { tdb.db = o.result; tdb.db.onclose = () => { tdb.db = null; }; ok(tdb.db); };
     o.onerror = () => bad(o.error); o.onblocked = () => bad(new Error("blocked"));
   });
@@ -1442,6 +1466,56 @@ const tPut = (n, v) => tdbDo(n, "readwrite", s => s.put(v));
 const tGet = (n, k) => tdbDo(n, "readonly", s => s.get(k));
 const tAll = n => tdbDo(n, "readonly", s => s.getAll());
 const tDel = (n, k) => tdbDo(n, "readwrite", s => s.delete(k));
+
+// ---------- FILES PICKED IN A FORM ----------
+// The same types and size as the server allows. Photos are made smaller on the device first. Each picked file is kept
+// on the device ("kf-…" in IndexedDB) with the draft, so a reload at the junction, e.g. after the camera, does not lose it.
+const TILLADTE = ["pdf", "jpg", "jpeg", "png", "heic", "eml", "msg", "txt", "docx", "xlsx", "csv"], MAX_FIL = 10 * 1024 * 1024;
+const FIL_ACCEPT = "image/*,.pdf,.eml,.msg,.txt,.docx,.xlsx,.csv,.heic";
+async function krymp(file) {
+  if (!/^image\/(jpeg|png|webp)$/.test(file.type || "")) return file;
+  try {
+    const url = URL.createObjectURL(file), img = await loadImg(url); URL.revokeObjectURL(url);
+    const k = Math.min(1, 1600 / Math.max(img.width, img.height));
+    if (k === 1 && file.size < 1.5e6) return file;
+    const cv = Object.assign(document.createElement("canvas"), { width: Math.round(img.width * k), height: Math.round(img.height * k) });
+    cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
+    const b = await new Promise(ok => cv.toBlob(ok, "image/jpeg", 0.85));
+    return b ? new File([b], file.name.replace(/\.[^.]+$/, "") + ".jpg", { type: "image/jpeg" }) : file;
+  } catch (e) { return file; }
+}
+const filExt = n => (String(n).split(".").pop() || "").toLowerCase();
+// picked files → draft entries; refused ones are named in the returned list of problems
+async function vaelgFiler(files, eksisterende = []) {
+  const ok = [], fejl = [];
+  for (const f of files) {
+    if (!TILLADTE.includes(filExt(f.name))) { fejl.push(`${f.name} kan ikke vedhæftes (tilladt: billeder, pdf, mail, Word, Excel, tekst)`); continue; }
+    const b = await krymp(f);
+    if (b.size > MAX_FIL) { fejl.push(`${f.name} er større end 10 MB`); continue; }
+    // the same file is not added twice
+    if ([...eksisterende, ...ok].some(x => fileRef(x).name === b.name && (x.size ?? x.blob?.size) === b.size)) continue;
+    const kf = "kf-" + tUid().slice(2);
+    try { await tPut("kladde", { id: kf, blob: b, name: b.name, tid: nowStamp() }); } catch (e) {}
+    ok.push({ id: null, name: b.name, blob: b, size: b.size, kf });
+  }
+  return { ok, fejl };
+}
+const kladdeFiler = d => d ? [...(d.anmFiler || []), ...(d.filer || []), ...(d.linjer || []).flatMap(l => Object.values(l.filer || {}).flat())].filter(f => f && typeof f === "object" && f.kf) : [];
+// after a reload: the kept files get their content back; one that is gone from the device is dropped
+async function hentKladdeFiler(d) {
+  const tabt = [];
+  for (const f of kladdeFiler(d)) if (!f.blob) { const r = await tGet("kladde", f.kf).catch(() => null); if (r?.blob) { f.blob = r.blob; f.size = r.blob.size; } else tabt.push(f); }
+  if (!tabt.length) return 0;
+  const ud = l => (l || []).filter(f => !tabt.includes(f));
+  d.anmFiler = ud(d.anmFiler); d.filer = ud(d.filer); if (d.nye) { d.nye.filer = ud(d.nye.filer); d.nye.anmFiler = ud(d.nye.anmFiler); }
+  (d.linjer || []).forEach(l => Object.keys(l.filer || {}).forEach(k => { l.filer[k] = ud(l.filer[k]); }));
+  return tabt.length;
+}
+// before sending: every kept file must have its content, or the user picks it again
+async function kladdeKlar(d) { const n = await hentKladdeFiler(d); if (n) { throw new ApiError(`${n} ${n === 1 ? "fil" : "filer"} kunne ikke hentes fra enheden. Vælg ${n === 1 ? "den" : "dem"} igen.`); } }
+const rydKladdeFiler = d => kladdeFiler(d).forEach(f => tDel("kladde", f.kf).catch(() => {}));
+// files kept for drafts that were never finished are removed after 30 days
+setTimeout(() => tAll("kladde").then(l => { const graense = addDays(TODAY, -30); (l || []).filter(x => (x.tid || "") < graense).forEach(x => tDel("kladde", x.id)); }).catch(() => {}), 3000);
 
 // Photos: made smaller on the device (longest side 1600 px), kept locally as "lf-…" until uploaded
 const fotoUrls = new Map();
@@ -2508,6 +2582,8 @@ function renderReport(body, role, sel) {
     </div></section>`;
   bindCrumbs(body, () => { state.rsel = null; render(); });
   document.getElementById("r-new")?.addEventListener("click", async () => {
+    // the case from this report is already being written: go back to it
+    if (draft?.anm === sel.id && !draft.editId) { state.vtab = "ny"; render(); window.scrollTo(0, 0); return; }
     // a new case that is already being written would be replaced: ask first
     const kept = draft && !draft.editId && draftHas(draft) && draft.anm !== sel.id ? draft : !draft && storedDraft() ? storedDraft().d : null;
     if (kept && !await askConfirm("Du har en påbegyndt sag", `Sagen${kept.anlaeg ? ` på ${kept.anlaeg}` : ""} er ikke gemt. Opretter du en sag fra ${sel.nr}, kasseres den.`, "Kassér og opret", "Fortryd")) return;
