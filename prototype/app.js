@@ -121,7 +121,7 @@ const fileChip = f => { const ext = fileExt(f), r = fileRef(f), label = `<span c
 const filesHtml = f => f.length ? `<ul class="files">${f.map(x => `<li>${fileChip(x)}</li>`).join("")}</ul>` : "";
 // Page header: breadcrumb, title, a short line under it and actions on the right.
 // crumbs: [[label, key]] where key is handed to onCrumb; the last crumb is the current page and is not a link.
-const pageHead = (title, o = {}) => `<header class="page-h"><div>${o.crumbs ? `<nav class="crumbs" aria-label="Brødkrummer">${o.crumbs.map(([l, k], i) => i < o.crumbs.length - 1 ? `<button type="button" data-crumb="${esc(k)}">${esc(l)}</button><span class="sep" aria-hidden="true">/</span>` : "").join("")}</nav>` : ""}<h1>${title}</h1>${o.sub ? `<p class="sub">${o.sub}</p>` : ""}</div>${o.act ? `<div class="act">${o.act}</div>` : ""}</header>`;
+const pageHead = (title, o = {}) => `<header class="page-h"><div>${o.crumbs ? `<nav class="crumbs" aria-label="Brødkrummer">${o.crumbs.slice(0, -1).map(([l, k]) => `<button type="button" data-crumb="${esc(k)}">${esc(l)}</button>`).join(`<span class="sep" aria-hidden="true">/</span>`)}</nav>` : ""}<h1>${title}</h1>${o.sub ? `<p class="sub">${o.sub}</p>` : ""}</div>${o.act ? `<div class="act">${o.act}</div>` : ""}</header>`;
 const bindCrumbs = (root, fn) => root.querySelectorAll("[data-crumb]").forEach(b => b.addEventListener("click", () => { fn(b.dataset.crumb); window.scrollTo(0, 0); }));
 // Sub-pages inside one menu item, e.g. Anlæg: Signalanlæg | Eftersynsplan | Komponenter
 const subNav = (items, cur) => `<div class="seg" role="group" aria-label="Visning">${items.map(([k, l]) => `<button type="button" data-sub="${k}" aria-pressed="${k === cur}">${l}</button>`).join("")}</div>`;
@@ -219,7 +219,7 @@ function recHeader(c, labels, sub) {
   return `<div class="rec-h"><div><div class="obj">Servicesag</div>${sub ? `<h2 class="rec-nr">${esc(c.sagsnr)}</h2>` : `<h1>${esc(c.sagsnr)}</h1>`}</div>
       <div class="badges"><span class="tag ${tyClass(c.type)}">${c.type}</span>${labels?.[c.status] ? `<span class="pill">${STATUS_ICON[c.status]} ${labels[c.status]}</span>` : pill(c.status)}</div></div>
     <dl class="hl">
-      <div><dt>Anlæg</dt><dd><b>${esc(c.anlaeg)}</b> ${esc(a.navn)}</dd></div>
+      <div><dt>Anlæg</dt><dd><b>${esc(c.anlaeg)}</b> ${esc(a.navn).replace(/\//g, "/<wbr>")}</dd></div>
       <div><dt>Vejmyndighed</dt><dd>${esc(myndighed(c.anlaeg))}</dd></div>
       <div><dt>${c.type === "Eftersyn" ? "Eftersyn udført" : c.anm ? "Fejlmeldt i AAMS" : "Fejl registreret"}</dt><dd>${dk(c.dato)}${c.tid ? ` kl. ${esc(c.tid)}` : ""}</dd></div>
       ${c.pub || c.type === "Eftersyn" ? "" : `<div><dt>Responstid</dt><dd>${responsKort(c)}</dd></div>`}
@@ -270,11 +270,11 @@ function responsHtml(c, f) {
   const klasseTxt = rt.klasse ? klasseNavn(rt.klasse) + (rt.flere ? ` <small class="hint">(${rt.valgt ? "valgt ved tilsyn" : `strengeste af ${rt.muligeKlasser.map(k => klasseNavn(k).replace(/^Klasse \d · /, "")).join(" og ")}, indtil andet vælges ved tilsyn`})</small>` : "") : "Efter aftale";
   return `<h3 class="sec-title">Fejltype og responstid (Appendix A)</h3>
     <dl class="fields">
-      ${f("Anlægsdel", esc(rt.f.omraade))}${f("Fejltype", `${esc(rt.f.id)} · ${esc(rt.f.situation)}${rt.f.en ? `<br><small class="hint" lang="en">${esc(rt.f.en.situation)}</small>` : ""}`)}
+      ${f("Anlægsdel", esc(rt.f.omraade))}${f("Fejltype", `${esc(rt.f.id)} · ${esc(rt.f.situation)}`)}
       ${f("Fejlklasse", klasseTxt)}${f(c.anm ? "Fejlmeldt i AAMS" : "Fejl registreret", dkStamp(rt.reg))}
       ${aams}
       ${f("Responsfrist (arbejde startet)", rt.respFrist ? dkStamp(rt.respFrist) : "Efter aftale")}${f("Arbejde startet", c.start ? `${dkStamp(c.start)} · responstid ${fmtMin(rt.respons)} ${rt.respFrist ? okChip(rt.respSent, rt.aftale) : ""}` : "")}
-      ${f("Arbejde afsluttet", c.slut ? `${dkStamp(c.slut)} · varighed ${fmtMin(rt.varighed)}` : "")}${rt.respFrist && c.slut ? `<div title="Kræves kun ved fejl til fare eller med påvirkning af letbaneprioriteringen"><dt>Afsluttet inden for responstiden</dt><dd>${rt.faerdigSent > 0 ? `Nej, ${fmtMin(rt.faerdigSent)} efter` : "Ja"}</dd></div>` : ""}
+      ${f("Arbejde afsluttet", c.slut ? `${dkStamp(c.slut)} · varighed ${fmtMin(rt.varighed)}` : "")}${rt.respFrist && c.slut ? `<div title="Kræves kun ved fejl til fare eller med påvirkning af letbaneprioriteringen"><dt>Afsluttet inden for responstiden <small class="hint">(krav ved fare og letbaneprioritering)</small></dt><dd>${rt.faerdigSent > 0 ? `Nej, ${fmtMin(rt.faerdigSent)} efter` : "Ja"}</dd></div>` : ""}
     </dl>`;
 }
 const stampDiff = (a, b) => { const m = st => { const [d, t] = st.split(" "); const [h, mi] = t.split(":").map(Number); return dayNo(d) * 1440 + h * 60 + mi; }; return m(b) - m(a); };
@@ -556,7 +556,7 @@ function renderOverblik(body) {
       <section class="card"><div class="card-h">${ico("pin")}<h2>Kryds med flest sager</h2></div><div class="card-b">
         ${top.length ? bars(top.map(([k, n]) => [`<button class="btn link" data-junc="${esc(k)}" style="padding:0">${esc(k)}</button> <span style="color:var(--muted)">${esc(ANL[k]?.navn || "")}</span>`, n]), top[0][1]) : `<p class="hint" style="margin:0">Ingen sager i perioden.</p>`}</div></section>
       <section class="card"><div class="card-h">${ico("decision")}<h2>Mulige garantikrav</h2><span class="meta">${krav.length} · ${kr(kravSum)} i komponentposter</span></div><div class="card-b">
-        ${krav.length ? `<ul class="flaglist">${krav.sort((a, b) => b.k.fjernet.dato.localeCompare(a.k.fjernet.dato)).slice(0, 5).map(({ k, c }) => `<li class="fejl"><button class="btn link" data-goto="${c.id}" style="padding:0">${esc(c.sagsnr)}</button> · ${esc(k.anlaeg)}, ${esc(ktNavn(k.type))} · ${dk(k.fjernet.dato)} · ${kr(POST[KTYPE[k.type].poster[0]]?.pris || 0)}</li>`).join("")}</ul>${krav.length > 5 ? `<button class="btn link" data-nav="anlaeg:komp">Se alle ${krav.length} →</button>` : ""}` : `<p class="hint" style="margin:0">Ingen.</p>`}</div></section>
+        ${krav.length ? `<ul class="flaglist">${krav.sort((a, b) => b.k.fjernet.dato.localeCompare(a.k.fjernet.dato)).slice(0, 5).map(({ k, c }) => `<li class="advarsel"><button class="btn link" data-goto="${c.id}" style="padding:0">${esc(c.sagsnr)}</button> · ${esc(k.anlaeg)}, ${esc(ktNavn(k.type))} · ${dk(k.fjernet.dato)} · ${kr(POST[KTYPE[k.type].poster[0]]?.pris || 0)}</li>`).join("")}</ul>${krav.length > 5 ? `<button class="btn link" data-nav="anlaeg:komp">Se alle ${krav.length} →</button>` : ""}` : `<p class="hint" style="margin:0">Ingen.</p>`}</div></section>
     </div>`;
   body.querySelectorAll("[data-nav]").forEach(b => b.addEventListener("click", () => {
     const [tab, st] = b.dataset.nav.split(":"); state.tab = tab;
@@ -598,8 +598,8 @@ function confirmHtml(c, dec, checks) {
   const ok = dec.confirm === "ok";
   return `<div class="confirm" role="alertdialog" aria-labelledby="cf-t">
     <b id="cf-t">${ok ? "Er du sikker på, at du vil godkende?" : "Er du sikker på, at du vil afvise hele sagen?"}</b>
-    <span>${ok ? `${esc(c.sagsnr)} godkendes med <b>${kr(decSum(c, dec))}</b> af ${kr(total(c))}. ${c.type === "Garanti" ? "Garantisager faktureres ikke." : `Faktureres til ${esc(myndighed(c.anlaeg))}.`}` : `${esc(c.sagsnr)} afvises, og ITS Teknik får ingen betaling for sagen.`}</span>
-    ${ok && fejl.length ? `<span class="fejl-note"><b>Kontrollen har fundet:</b> ${fejl.map(esc).join(", ")}.</span>` : ""}
+    <span>${ok ? `${esc(c.sagsnr)} godkendes med <b>${kr(decSum(c, dec))}</b>${decSum(c, dec) !== total(c) ? ` af ${kr(total(c))}` : ""}. ${c.type === "Garanti" ? "Garantisager faktureres ikke." : `Faktureres til ${esc(myndighed(c.anlaeg))}.`}` : `${esc(c.sagsnr)} afvises, og ITS Teknik får ingen betaling for sagen.`}</span>
+    ${ok && fejl.length ? `<span class="fejl-note warn"><b>Kontrollen har fundet:</b> ${fejl.map(esc).join(", ")}.</span>` : ""}
     <div class="row"><button class="btn ${ok ? "go" : "stop"}" id="cf-yes">${ok ? "Ja, godkend" : "Ja, afvis sagen"}</button><button class="btn" id="cf-no">Annullér</button></div>
   </div>`;
 }
@@ -909,7 +909,7 @@ function renderKomponenter(body) {
       <section class="card"><div class="card-h">${ico("check")}<h2>Positioner med gentagne fejl</h2><span class="meta">2 eller flere udskiftninger på 12 måneder</span></div><div class="card-b">
         ${gentagne.length ? `<ul class="flaglist">${gentagne.map(l => `<li class="advarsel"><button class="btn link" data-junc="${esc(l[0].anlaeg)}" style="padding:0">${esc(l[0].anlaeg)}</button> · <b>${esc(ktNavn(l[0].type))}, ${esc(l[0].pos)}:</b> ${l.length} gange (${l.map(k => `${dk(k.fjernet.dato)}, ${esc(k.fjernet.aarsag)}`).join("; ")})</li>`).join("")}</ul>` : `<p class="hint" style="margin:0">Ingen positioner med gentagne fejl.</p>`}</div></section>
       <section class="card"><div class="card-h">${ico("decision")}<h2>Mulige garantikrav</h2><span class="meta">Udskiftet under garanti, men faktureret af ITS</span></div><div class="card-b">
-        ${krav.length ? `<ul class="flaglist">${krav.map(({ k, c }) => `<li class="fejl"><button class="btn link" data-goto="${c.id}" style="padding:0">${esc(c.sagsnr)}</button> · ${esc(k.anlaeg)}, ${esc(ktNavn(k.type))} (${esc(k.pos)}) ${dk(k.fjernet.dato)}. Garanti til ${dk(k.garantiTil)}. Post ${esc(KTYPE[k.type].poster[0])}: ${kr(postPris(k))}. ${pill(c.status)}</li>`).join("")}</ul>
+        ${krav.length ? `<ul class="flaglist">${krav.map(({ k, c }) => `<li class="advarsel"><button class="btn link" data-goto="${c.id}" style="padding:0">${esc(c.sagsnr)}</button> · ${esc(k.anlaeg)}, ${esc(ktNavn(k.type))} (${esc(k.pos)}) ${dk(k.fjernet.dato)}. Garanti til ${dk(k.garantiTil)}. Post ${esc(KTYPE[k.type].poster[0])}: ${kr(postPris(k))}. ${pill(c.status)}</li>`).join("")}</ul>
           <p class="hint" style="margin:8px 0 0">Sum af komponentposter: <b>${kr(krav.reduce((p, x) => p + postPris(x.k), 0))}</b></p>` : `<p class="hint" style="margin:0">Ingen.</p>`}</div></section>
     </div>`;
   bindJumps(body); bindAnlView(body);
@@ -1067,7 +1067,7 @@ function renderForm(vb) {
             <div class="field"><label for="f-siemens-ref">Siemens sagsnummer</label><input type="text" id="f-siemens-ref" maxlength="60" placeholder="Hvis det er oplyst"></div>
           </div></div>
         <div class="field"><label for="f-omr">Anlægsdel <span class="req" id="omr-req">*</span></label><select id="f-omr"><option value="">Vælg…</option>${OMRAADER.map(o => `<option>${esc(o)}</option>`).join("")}</select></div>
-        <div class="field fsit"><label for="f-sit">Fejltype (Appendix A) <span class="req" id="sit-req">*</span></label><select id="f-sit"></select></div>
+        <div class="field fsit"><label for="f-sit">Fejltype <span class="req" id="sit-req">*</span></label><select id="f-sit"></select></div>
         <div class="field wide"><span class="hint" id="klasse-info"></span></div>
         <div class="field wide"><label for="f-anmeldelse">Beskrivelse af anmeldelsen <span class="req">*</span></label><textarea id="f-anmeldelse" rows="2" maxlength="4000" ${ro}></textarea></div>
         ${fra?.filer?.length ? `<div class="field wide"><span class="lbl">Filer fra fejlmeldingen</span>${filesHtml(fra.filer)}</div>` : ""}
@@ -1742,7 +1742,6 @@ function renderTilsynForm(body) {
         ${fr && fr.tal.length > 1 ? `<div class="field wide"><label for="tf-klasse">${fr.fri ? "Fejlklasse (valgfri)" : "Hvilken fejlklasse gælder for denne sag?"}</label><select id="tf-klasse">${fr.fri ? `<option value="">Ingen frist</option>` : ""}${fr.tal.map(k => `<option value="${k}" ${k === fr.klasse ? "selected" : ""}>${klasseNavn(k)}</option>`).join("")}</select>
           <span class="hint">${fr.fri ? "Fejltypen står ikke i Appendix A. Vælg en klasse, hvis der er aftalt en frist." : `Fejltypen har to klasser i Appendix A. Den strengeste gælder, indtil du vælger en anden.${c ? " Valget gælder også sagens responstid." : ""}`}</span></div>` : ""}
       </div>
-      ${f?.en ? `<p class="hint" lang="en" style="margin:4px 0 0">Appendix A: ${esc(f.en.omraade)} · ${esc(f.en.situation)}</p>` : ""}
     </div></section>
     ${f ? `<section class="card"><div class="card-h">${ico("check")}<h2>Kontrolpunkter</h2><span class="meta">${tilsynResultatPill(res)}</span></div><div class="card-b">
       ${f.tip ? `<p class="tip"><b>Husk:</b> ${esc(f.tip)}</p>` : ""}
@@ -2043,7 +2042,7 @@ setInterval(() => {
 }, 30000);
 
 // ---------- MAINTENANCE PLAN ----------
-const eftPill = e => e.status === "bagud" && !e.sidst ? `<span class="pill late">Bagud · intet eftersyn registreret</span>` : e.status === "bagud" ? `<span class="pill late">Bagud ${e.dage === -1 ? "1 dag" : `${-e.dage} dage`}</span>` : e.status === "snart" ? `<span class="pill cd-warn">Om ${e.dage === 1 ? "1 dag" : `${e.dage} dage`}</span>` : `<span class="pill gar-on">OK</span>`;
+const eftPill = e => e.status === "bagud" && !e.sidst ? `<span class="pill late">Bagud</span>` : e.status === "bagud" ? `<span class="pill late">Bagud ${e.dage === -1 ? "1 dag" : `${-e.dage} dage`}</span>` : e.status === "snart" ? `<span class="pill cd-warn">Om ${e.dage === 1 ? "1 dag" : `${e.dage} dage`}</span>` : `<span class="pill gar-on">OK</span>`;
 function renderEftersyn(body) {
   const rows = ANLAEG.map(a => ({ a, e: eftersynStatus(cases, a.kode, TODAY) })).sort((x, y) => x.e.naeste.localeCompare(y.e.naeste) || x.a.kode.localeCompare(y.a.kode));
   const f = state.eftF || "alle", vis = rows.filter(x => f === "alle" || x.e.status === f);
@@ -2420,7 +2419,7 @@ function renderOkonomi() {
   if (otab === "stamdata") return renderStamdata(body);
   if (otab === "fakturaer") {
     const { list, html } = fakListeHtml(fakturaer);
-    body.innerHTML = `${pageHead("Fakturaer", { sub: "Alle vejmyndigheder" })}
+    body.innerHTML = `${pageHead("Fakturaer")}
       ${finTiles(fakNoegletal(fakturaer, TODAY))}
       <div class="cols2" style="margin-bottom:12px"><section class="card"><div class="card-h"><h2>Fakturaer pr. måned</h2><span class="meta">Kr inkl. moms, efter fakturadato</span></div>${finChart(fakturaer)}</section>${prMyndighedHtml()}</div>
       ${html}`;
@@ -2471,7 +2470,7 @@ function renderStamdata(body) {
     });
     return;
   }
-  body.innerHTML = `${pageHead("Stamdata", { sub: "Pr. vejmyndighed" })}
+  body.innerHTML = `${pageHead("Stamdata")}
     <section class="card"><div class="tbl-wrap"><table class="rt"><thead><tr><th>Vejmyndighed</th><th>EAN</th><th>CVR</th><th>Reference</th><th>Kontakt</th><th>Opdateret</th><th></th></tr></thead><tbody>
       ${ms.map(m => { const x = stamdata[m] || {}, brug = fakturaer.some(f => f.myndighed === m); return `<tr><td><b>${esc(m)}</b></td><td>${x.ean ? esc(x.ean) : brug ? `<span class="pill bad">Mangler</span>` : "–"}</td><td>${esc(x.cvr || "–")}</td><td>${esc(x.reference || "–")}</td>
         <td>${esc(x.kontakt || "–")}${x.email ? `<br><small>${esc(x.email)}</small>` : ""}</td><td>${x.opdateret ? `${dkStamp(x.opdateret)}<br><small class="hint">${esc(x.af || "")}</small>` : "–"}</td><td><button class="btn small" data-stam="${esc(m)}">Ret</button></td></tr>`; }).join("")}</tbody></table></div></section>`;

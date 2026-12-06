@@ -140,7 +140,7 @@ h1, h2, h3 { text-wrap: balance; }
 .checkrow { display: grid; gap: 4px; }
 .checkrow label, .checkline { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
 .queue .grp .n { white-space: nowrap; }
-.queue .grp { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 4px 12px; background: var(--head); border-bottom: 1px solid var(--line); font-size: 12px; color: var(--muted); position: sticky; top: 0; z-index: 1; }
+.queue .grp { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; padding: 4px 12px; background: var(--head); border-bottom: 1px solid var(--line); font-size: 12px; color: var(--muted); position: sticky; top: 0; z-index: 1; }
 .empty { padding: 32px 16px; color: var(--muted); text-align: center; }
 
 /* Record page */
@@ -157,7 +157,7 @@ h1, h2, h3 { text-wrap: balance; }
 .hl { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px 24px; padding: 14px 16px; margin: 0; }
 .hl div { min-width: 0; }
 .hl dt { font-size: 12px; color: var(--fg-weak); }
-.hl dd { margin: 2px 0 0; overflow-wrap: anywhere; }
+.hl dd { margin: 2px 0 0; overflow-wrap: break-word; hyphens: auto; }
 .hl dd.big { font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .hl .pill { white-space: normal; }
 .path { list-style: none; display: flex; gap: 6px; margin: 0; padding: 0 16px 16px; }
@@ -176,9 +176,10 @@ h1, h2, h3 { text-wrap: balance; }
 .fields > div { padding: 6px 2px 8px; border-bottom: 1px solid var(--line); min-width: 0; }
 .fields .wide { grid-column: 1 / -1; }
 .fields dt { font-size: 12px; color: var(--fg-weak); }
-.fields dd { margin: 2px 0 0; min-height: 20px; overflow-wrap: anywhere; white-space: pre-wrap; }
+.fields dd { margin: 2px 0 0; min-height: 20px; overflow-wrap: break-word; white-space: pre-wrap; }
 /* the record sits beside the list: it goes to one column by the space it has, with the decision first */
-@container (max-width: 980px) { .record { grid-template-columns: minmax(0, 1fr); } .rec-side { position: static; order: -1; } .record > .full { order: -2; } }
+/* narrow: one column; on a case the decision comes after the posts, on an invoice the status and actions come first */
+@container (max-width: 980px) { .record { grid-template-columns: minmax(0, 1fr); } .rec-side { position: static; } .record > .full { order: -2; } }
 @media (max-width: 1100px) { .record { grid-template-columns: minmax(0, 1fr); } .rec-side { position: static; } .record.fak .rec-side { order: -1; } }
 @media (max-width: 900px) { .console { grid-template-columns: minmax(0, 1fr); } .listpane { position: static; max-height: 55vh; } }
 @media (max-width: 700px) { .fields { grid-template-columns: minmax(0, 1fr); } .hl { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; } .path { overflow-x: auto; } .path li { flex: 0 0 auto; padding-right: 14px; font-size: 12px; }
@@ -415,6 +416,7 @@ span.todo-i { cursor: default; }
 .flash b { color: var(--warning); }
 @keyframes flash { 0%, 100% { box-shadow: 0 0 0 0 transparent; } 30% { box-shadow: 0 0 0 4px rgba(254, 147, 57, .35); } }
 .fejl-note { font-size: 13px; padding: 8px 10px; border-radius: 4px; background: var(--error-bg); }
+.fejl-note.warn { background: var(--warning-bg); }
 .korr { padding: 12px 14px; margin-bottom: 12px; background: var(--warning-bg); border-radius: var(--radius); display: grid; gap: 6px; font-size: 13.5px; }
 .decide { display: grid; gap: 12px; }
 .verdict { padding: 12px; border-radius: var(--radius); background: var(--bg); font-size: 13.5px; }
@@ -579,6 +581,131 @@ tfoot tr.sum td { border-top: 2px solid var(--line-strong); }
   .record { display: block; } .rec-side { margin-top: 12px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+/* ===== Identity: IBM Plex (served with the app, see vendor/fonts), a dark header with a signal mark, quiet tables, coloured status ===== */
+@font-face { font-family: "IBM Plex Sans"; font-style: normal; font-weight: 400; font-display: swap; src: url("vendor/fonts/ibm-plex-sans-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "IBM Plex Sans"; font-style: normal; font-weight: 500; font-display: swap; src: url("vendor/fonts/ibm-plex-sans-latin-500-normal.woff2") format("woff2"); }
+@font-face { font-family: "IBM Plex Sans"; font-style: normal; font-weight: 600; font-display: swap; src: url("vendor/fonts/ibm-plex-sans-latin-600-normal.woff2") format("woff2"); }
+@font-face { font-family: "IBM Plex Sans"; font-style: normal; font-weight: 700; font-display: swap; src: url("vendor/fonts/ibm-plex-sans-latin-700-normal.woff2") format("woff2"); }
+@font-face { font-family: "IBM Plex Mono"; font-style: normal; font-weight: 500; font-display: swap; src: url("vendor/fonts/ibm-plex-mono-latin-500-normal.woff2") format("woff2"); }
+/* 1. Tokens ------------------------------------------------------------------------------------ */
+:root {
+  --bg: #f4f2ee; --card: #ffffff; --head: #f8f7f4; --row-hover: #f3f6f4;
+  --line: #e4e0d8; --line-strong: #cfcac0; --field-line: #8b9089;
+  --fg: #1b1f1d; --fg-weak: #434a46; --muted: #5f6662;
+  --brand: #1d5e4f; --brand-dark: #163f36; --brand-tint: #e3eee9; --on-brand: #ffffff;
+  --success: #1f6f43; --success-bg: #e3f1e8; --error: #b3261e; --error-bg: #fbe9e7;
+  --warning: #8a4a00; --warning-dot: #e0a526; --warning-bg: #fcefd9; --info-bg: #eef4f1; --info-line: #cfe0d8;
+  --neutral: #4a514d; --neutral-bg: #eceae5;
+  --input-bg: #ffffff; --chip: #eceae5; --path: #d9d4ca; --tip: #15211e;
+  --ink: #15211e; --ink-fg: #eef3f0; --ink-muted: #a9b8b2; --signal: #e0a526;
+  --font: "IBM Plex Sans", -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, Consolas, monospace;
+  --radius: 6px; --shadow: none;
+  --s1: #1d5e4f; --s2: #d9822b;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0f1311; --card: #171c1a; --head: #1c2220; --row-hover: #1f2624;
+  --line: #2a322f; --line-strong: #3d4743; --field-line: #5f6b66;
+  --fg: #e6ebe8; --fg-weak: #bcc6c1; --muted: #94a09a;
+  --brand: #72c7ab; --brand-dark: #a6e0cc; --brand-tint: #173229; --on-brand: #08130f;
+  --success: #63c98f; --success-bg: #14301f; --error: #ff9289; --error-bg: #3a1b19;
+  --warning: #f0b864; --warning-dot: #e7b13c; --warning-bg: #33260f; --info-bg: #15261f; --info-line: #24423a;
+  --neutral: #c3cbc7; --neutral-bg: #252c29;
+  --input-bg: #121715; --chip: #252c29; --path: #3d4743; --tip: #2a3531;
+  --ink: #0a0e0c; --ink-fg: #e6ebe8; --ink-muted: #8f9c96; --signal: #e7b13c;
+  --s1: #72c7ab; --s2: #e39a52;
+} }
+:root[data-theme="dark"] {
+  --bg: #0f1311; --card: #171c1a; --head: #1c2220; --row-hover: #1f2624;
+  --line: #2a322f; --line-strong: #3d4743; --field-line: #5f6b66;
+  --fg: #e6ebe8; --fg-weak: #bcc6c1; --muted: #94a09a;
+  --brand: #72c7ab; --brand-dark: #a6e0cc; --brand-tint: #173229; --on-brand: #08130f;
+  --success: #63c98f; --success-bg: #14301f; --error: #ff9289; --error-bg: #3a1b19;
+  --warning: #f0b864; --warning-dot: #e7b13c; --warning-bg: #33260f; --info-bg: #15261f; --info-line: #24423a;
+  --neutral: #c3cbc7; --neutral-bg: #252c29;
+  --input-bg: #121715; --chip: #252c29; --path: #3d4743; --tip: #2a3531;
+  --ink: #0a0e0c; --ink-fg: #e6ebe8; --ink-muted: #8f9c96; --signal: #e7b13c;
+  --s1: #72c7ab; --s2: #e39a52;
+}
+
+/* 2. Type -------------------------------------------------------------------------------------- */
+body { font: 14px/1.5 var(--font); font-feature-settings: "tnum" 1; }
+.page-h h1, .rec-h h1, .rec-h h2.rec-nr { font-size: 24px; font-weight: 600; letter-spacing: -.015em; }
+/* identifiers read as codes: case, report, invoice, post and serial numbers */
+.qtop .sag, td.id, .rec-h h1, .rec-h h2.rec-nr, .tlist b:first-child, .lines td:nth-child(2), .mono { font-family: var(--mono); font-weight: 500; letter-spacing: -.01em; }
+input.mono { font-family: var(--font); }
+
+/* 3. Header: a dark band with a signal-head mark ----------------------------------------------- */
+body::before { background: var(--ink); }
+.gh { background: var(--ink); color: var(--ink-fg); box-shadow: none; border-bottom: 3px solid var(--signal); }
+.app b { font-size: 16px; font-weight: 600; letter-spacing: .01em; color: var(--ink-fg); display: flex; align-items: center; }
+.app b::before { width: 8px; height: 8px; margin-right: 12px; background: #e5484d;
+  box-shadow: 0 10px 0 var(--signal), 0 20px 0 #46a758; transform: translateY(-10px); vertical-align: 0; }
+.proto { background: transparent; color: var(--signal); border: 1px solid currentColor; }
+.role, .userbox { color: var(--ink-muted); }
+#rolebox .seg { border-color: #3a4642; background: transparent; }
+#rolebox .seg button { background: transparent; color: var(--ink-muted); }
+#rolebox .seg button + button { border-left-color: #3a4642; }
+#rolebox .seg button[aria-pressed="true"] { background: var(--ink-fg); color: var(--ink); }
+.mynpick select { background: #22302b; color: var(--ink-fg); border-color: #3a4642; }
+.gh-nav { margin-bottom: 0; }
+.gh-nav button { color: var(--ink-muted); padding: 10px 14px 11px; border-bottom-width: 3px; margin-bottom: -3px; font-weight: 500; }
+.gh-nav button:hover { color: var(--ink-fg); }
+.gh-nav button[aria-current="page"] { color: var(--ink-fg); font-weight: 600; border-bottom-color: var(--ink-fg); }
+.gh-nav .count { background: #2b3a35; color: var(--ink-fg); }
+.gh-nav .count.alert { background: var(--signal); color: #1b1300; }
+.gh :focus-visible { outline-color: var(--signal); }
+
+/* 4. Cards: flat, bordered, no shadow; headers without rules -------------------------------------- */
+.card, .panel, fieldset, .tile { border-radius: var(--radius); box-shadow: none; }
+.card-h { padding: 14px 16px 10px; }
+.card-h h2 { font-size: 14px; font-weight: 600; }
+legend { font-size: 14px; font-weight: 600; border-bottom-color: transparent; padding-bottom: 6px; }
+.tile.act { border-left-width: 1px; border-left-color: var(--line); position: relative; }
+.tile.act::before { content: ""; position: absolute; left: 16px; top: 0; width: 28px; height: 3px; background: var(--warning-dot); border-radius: 0 0 2px 2px; }
+.tile.act.bad::before { background: var(--error); } .tile.act.bad { border-left-color: var(--line); } .tile.act.zero::before { background: var(--line-strong); }
+.tile .tv { font-weight: 600; letter-spacing: -.02em; }
+
+/* 5. Tables: quiet header, rule under it, no zebra ------------------------------------------------ */
+th { background: transparent; color: var(--muted); font-size: 11.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; border-top: 0; border-bottom: 1px solid var(--line-strong); }
+td { border-bottom-color: var(--line); }
+.kommune-row td, .queue .grp { background: var(--head); letter-spacing: .06em; }
+tfoot tr.sum td { border-top: 2px solid var(--fg); }
+
+/* 6. Pills: 4px corners, a status dot, colour by meaning ---------------------------------------- */
+.pill, .tag { border-radius: 4px; padding: 1px 7px; font-weight: 600; }
+.pill::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: none; }
+.pill > span[aria-hidden="true"] { display: none; }               /* the ◔ ● ↩ ✓ ✕ glyphs */
+.pill { background: var(--neutral-bg); color: var(--neutral); }
+.pill.afventer, .pill.info, .pill.cd-ok { background: var(--brand-tint); color: var(--brand); }
+.pill.retur, .pill.warn, .pill.cd-warn, .pill.tmangler { background: var(--warning-bg); color: var(--warning); }
+.pill.godkendt, .pill.delvis, .pill.ok, .pill.gar-on { background: var(--success-bg); color: var(--success); }
+.pill.afvist, .pill.late, .pill.bad { background: var(--error-bg); color: var(--error); }
+.pill.gar-on::before, .pill.gar-off::before { display: none; }
+.tag.ty { background: transparent; border: 1px solid var(--line-strong); color: var(--fg-weak); }
+
+/* 7. Status path as a line of stops ---------------------------------------------------------------- */
+.path { gap: 0; padding: 4px 16px 18px; }
+.path li { border-top: 0; padding: 18px 8px 0 0; position: relative; font-weight: 500; }
+.path li::before { content: ""; position: absolute; left: 0; right: 0; top: 6px; height: 2px; background: var(--path); }
+.path li::after { content: ""; position: absolute; left: 0; top: 1px; width: 8px; height: 8px; border-radius: 50%; background: var(--card); border: 2px solid var(--path); }
+.path li.done::before, .path li.done::after { background: var(--brand); border-color: var(--brand); }
+.path li.cur::after { width: 10px; height: 10px; top: 0; background: var(--card); border: 3px solid var(--brand); }
+.path li.cur { color: var(--fg); font-weight: 600; }
+.path li:last-child::before { right: auto; width: 0; }
+
+/* 8. Buttons, segmented filters and fields ------------------------------------------------------------ */
+.btn { border-radius: 6px; font-weight: 600; }
+.seg { border-radius: 6px; border-color: var(--line-strong); }
+.seg button[aria-pressed="true"] { background: var(--brand-tint); color: var(--brand-dark); box-shadow: inset 0 -2px 0 var(--brand); }
+input[type="text"], input[type="date"], input[type="time"], input[type="number"], input[type="search"], input[type="tel"], input[type="email"], input[type="password"], select, textarea { border-color: var(--field-line); border-radius: 6px; }
+input:focus, select:focus, textarea:focus { border-color: var(--brand); box-shadow: 0 0 0 2px color-mix(in srgb, var(--brand) 40%, transparent); }
+.qrow:focus-visible, .rtabs button:focus-visible, tr[tabindex]:focus-visible { outline-offset: -2px; }
+
+/* 9. Record header without the CRM "object label" ---------------------------------------------------- */
+.rec-h .obj, .lv-title .obj { display: none; }
+.qrow[aria-current="true"] { background: var(--brand-tint); box-shadow: inset 3px 0 0 var(--brand); }
 </style>
 
 <a class="skip" href="#app">Gå til indholdet</a>

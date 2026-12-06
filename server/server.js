@@ -21,14 +21,16 @@ const WEB = path.join(__dirname, "..", "prototype");
 const STATIC = { "/": ["index.html", "text/html; charset=utf-8"], "/index.html": ["index.html", "text/html; charset=utf-8"],
   "/core.js": ["core.js", "text/javascript; charset=utf-8"], "/app.js": ["app.js", "text/javascript; charset=utf-8"],
   "/beskrivelser.js": ["beskrivelser.js", "text/javascript; charset=utf-8"],
-  "/vendor/exceljs.min.js": ["vendor/exceljs.min.js", "text/javascript; charset=utf-8"] };
+  "/vendor/exceljs.min.js": ["vendor/exceljs.min.js", "text/javascript; charset=utf-8"],
+  // the fonts are served from here, so no page asks Google or anyone else for them
+  ...Object.fromEntries(["sans-latin-400", "sans-latin-500", "sans-latin-600", "sans-latin-700", "mono-latin-500"].map(n => [`/vendor/fonts/ibm-plex-${n}-normal.woff2`, [`vendor/fonts/ibm-plex-${n}-normal.woff2`, "font/woff2"]])) };
 
 // ---------- helpers ----------
 const isHttps = req => TRUST_PROXY ? req.headers["x-forwarded-proto"] === "https" : !!req.socket.encrypted;
 // Behind our own reverse proxy the right-most X-Forwarded-For entry is the one the proxy added; the rest come from the client
 const clientIp = req => (TRUST_PROXY && String(req.headers["x-forwarded-for"] || "").split(",").pop().trim()) || req.socket.remoteAddress;
 function securityHeaders(req, res) {
-  res.setHeader("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'");
+  res.setHeader("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'");
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("X-Frame-Options", "DENY");
   res.setHeader("Referrer-Policy", "no-referrer");
