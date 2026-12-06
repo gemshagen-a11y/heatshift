@@ -463,7 +463,8 @@ const kr = n => n.toLocaleString("da-DK", { minimumFractionDigits: 2, maximumFra
 const dayNo = d => { const [y, m, dd] = d.split("-").map(Number); return Date.UTC(y, m - 1, dd) / 86400000; };
 const weekday = d => { const [y, m, dd] = d.split("-").map(Number); return new Date(Date.UTC(y, m - 1, dd)).getUTCDay(); };
 const WEEKDAYS = ["søndag", "mandag", "tirsdag", "onsdag", "torsdag", "fredag", "lørdag"];
-const lineSum = l => Math.round(l.antal * l.pris * 100) / 100;
+// a quantity that is not a number yet (being typed) counts as 0, never as NaN
+const lineSum = l => Number.isFinite(Number(l.antal)) && l.antal !== null ? Math.round(Number(l.antal) * l.pris * 100) / 100 : 0;
 const total = c => c.linjer.reduce((s, l) => s + lineSum(l), 0);
 const lineApproved = l => l.afvist ? 0 : Math.round((l.gAntal ?? l.antal) * l.pris * 100) / 100;
 const isApproved = c => c.status === "godkendt" || c.status === "delvis";

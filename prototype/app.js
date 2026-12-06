@@ -440,7 +440,7 @@ function listPane(enriched, f, o) {
     document.getElementById("lv").addEventListener("change", e => { const p = o.presets.find(x => x[0] === e.target.value); if (p) { f.fStatus = p[2].slice(); render(); } });
     const qi = document.getElementById("case-q");
     qi.addEventListener("input", () => { f.q = qi.value; again(); const n = document.getElementById("case-q"); n.focus(); n.setSelectionRange(n.value.length, n.value.length); });
-    root.querySelectorAll("[data-pick]").forEach(b => b.addEventListener("click", () => { state[o.selKey] = b.dataset.pick; render(); if (window.innerWidth < 900) document.getElementById(detailId)?.scrollIntoView({ behavior: "smooth" }); }));
+    root.querySelectorAll("[data-pick]").forEach(b => b.addEventListener("click", () => { if (Date.now() - (listPane.ro || 0) < 350) return; state[o.selKey] = b.dataset.pick; render(); if (window.innerWidth < 900) document.getElementById(detailId)?.scrollIntoView({ behavior: "smooth" }); }));
   };
   return { html, bind, sel: enriched.find(e => e.c.id === state[o.selKey]) };
 }
@@ -943,7 +943,8 @@ function renderTilbud(body) {
 let draft = null;
 const blankLine = () => ({ post: "", antal: 1, pris: 0, dok: {}, filer: {} });
 // Quantities are typed the Danish way: "1", "1,5" (a point is also read as the decimal sign). Anything else is not a number.
-const parseAntal = v => { const s = String(v ?? "").trim().replace(/\s/g, ""); return /^\d+([.,]\d+)?$/.test(s) ? Number(s.replace(",", ".")) : NaN; };
+// "1.000" (a Danish thousands point) is refused rather than read as 1
+const parseAntal = v => { const s = String(v ?? "").trim().replace(/\s/g, ""); return /^\d{1,3}(\.\d{3})+$/.test(s) ? NaN : /^\d+([.,]\d+)?$/.test(s) ? Number(s.replace(",", ".")) : NaN; };
 const antalTxt = l => l.raw ?? (Number.isFinite(Number(l.antal)) && l.antal !== null ? String(l.antal).replace(".", ",") : "");
 const blankEst = () => ({ post: "", antal: 1, pris: 0 });
 function newDraft() { return { sagsnr: "", anlaeg: "", dato: TODAY, tid: "", anmelder: { type: "", navn: "", ref: "", siemens: "", siemensRef: "" }, type: "", fejl: null, start: "", slut: "", anmeldelse: "", arbejde: "", tekniker: "", linjer: [blankLine()], estimat: [], udskiftninger: [], anmFiler: [], filer: [], anm: null }; }
@@ -998,13 +999,18 @@ function renderLev() {
   const mine = cases.slice().sort((a, b) => (b.status === "retur") - (a.status === "retur") || b.dato.localeCompare(a.dato));
   const retur = mine.filter(c => c.status === "retur").length, nyeAnm = reports.filter(r => !r.aabnet).length;
   setNav([["anm", "Fejlmeldinger", nyeAnm, nyeAnm > 0], ["mine", "Sager", retur, retur > 0]], state.vtab === "ny" ? "mine" : state.vtab, "vtab", async k => {
-    if (state.vtab === "ny" && draftDirty && draft?.editId && !await askConfirm("Forlad sagen uden at gemme?", "Dine rettelser er gemt i denne browser og hentes igen, når du åbner sagen.", "Forlad", "Bliv")) return;
+    if (state.vtab === "ny" && draftDirty && draft?.editId && !await askConfirm("Forlad sagen?", "Dine rettelser huskes i denne browser og hentes igen, når du åbner sagen.", "Forlad", "Bliv")) return;
     state.vtab = k; if (k === "anm") state.rsel = null; render(); });
   app.innerHTML = `<div id="vbody"></div>`;
   const vb = document.getElementById("vbody");
   if (state.vtab === "mine") return renderMine(vb, mine);
   if (state.vtab === "anm") return renderReports(vb, "lev");
-  if (!draft) draft = newDraft();
+  if (!draft) {
+    // after a reload in the middle of editing a case: open that case again with the kept edits
+    const igang = cases.filter(c => ["retur", "igang"].includes(c.status)).map(c => ({ c, k: storedDraft(c.id) })).filter(x => x.k && x.k.base === x.c.log.length).sort((a, b) => b.k.tid.localeCompare(a.k.tid))[0];
+    if (igang && !draftHas(storedDraft()?.d)) { draft = editDraft(igang.c); draftDirty = true; hentKladdeFiler(draft).then(() => { if (document.getElementById("vform")) { renderFiles(); renderLines(); preCheck(); } }); }
+    else draft = newDraft();
+  }
   renderForm(vb);
 }
 
@@ -1025,14 +1031,14 @@ function renderMine(vb, mine) {
     </div>` : `<div class="card empty">Ingen sager matcher filtrene.</div>`}</div></div>`;
   pane.bind(vb, () => renderMine(vb, mine), "vdetail");
   bindRtabs(vb);
-  document.getElementById("v-edit")?.addEventListener("click", async () => { draft = editDraft(sel); draftDirty = false; state.tried = false; state.vtab = "ny"; await hentKladdeFiler(draft); render(); window.scrollTo(0, 0); });
+  document.getElementById("v-edit")?.addEventListener("click", async () => { const gemt = !!storedDraft(sel.id); draft = editDraft(sel); draftDirty = gemt; state.tried = false; state.vtab = "ny"; await hentKladdeFiler(draft); render(); window.scrollTo(0, 0); });
   document.getElementById("v-new").addEventListener("click", async () => {
     if (draft?.editId) draft = null;
     // a case started from a fault report: continue it, or discard it and start a manual case
     if (draft?.anm) {
       const nr = reports.find(r => r.id === draft.anm)?.nr || "fejlmeldingen";
-      const fortsaet = await askConfirm(`Du har en påbegyndt sag fra ${nr}`, "Vil du fortsætte den, eller kassere den og starte en ny sag uden fejlmelding?", "Fortsæt sagen", "Kassér og start ny");
-      if (!fortsaet) { clearDraft(); draft = null; draftDirty = false; }
+      const kasser = await askConfirm(`Du har en påbegyndt sag fra ${nr}`, "Vil du kassere den og starte en ny sag uden fejlmelding? Ellers fortsætter du den.", "Kassér og start ny", "Fortsæt sagen");
+      if (kasser) { clearDraft(); draft = null; draftDirty = false; }
     }
     state.vtab = "ny"; render(); window.scrollTo(0, 0); });
 }
@@ -1157,7 +1163,7 @@ function renderLines() {
       <td style="white-space:nowrap" data-l="Antal"><input type="text" class="antal" inputmode="${p && HELE_ENHEDER.includes(p.enhed) ? "numeric" : "decimal"}" maxlength="8" autocomplete="off" id="ln-${i}-antal" data-i="${i}" data-k="antal" value="${esc(antalTxt(l))}" aria-label="Antal linje ${i + 1}"> <span style="font-size:13px;color:var(--muted)">${esc(p?.enhed || "")}</span></td>
       <td class="r num" data-l="Enhedspris">${p ? kr(p.pris) : "–"}</td>
       <td class="r num" id="ls-${i}" data-l="Beløb">${kr(lineSum(l))}</td>
-      <td style="white-space:nowrap">${p ? `<button type="button" class="btn link" data-pinfo="${i}" aria-expanded="${!!state.pinfo[i]}" aria-label="Beskrivelse af post ${l.post}" title="Beskrivelse af posten">ⓘ</button>` : ""}<button type="button" class="btn link" data-del="${i}" aria-label="Fjern linje ${i + 1}">Fjern</button></td></tr>`;
+      <td style="white-space:nowrap">${p ? `<button type="button" class="btn link" id="ln-${i}-info" data-pinfo="${i}" aria-expanded="${!!state.pinfo[i]}" aria-label="Beskrivelse af post ${l.post}" title="Beskrivelse af posten">ⓘ</button>` : ""}<button type="button" class="btn link" id="ln-${i}-del" data-del="${i}" aria-label="Fjern linje ${i + 1}">Fjern</button></td></tr>`;
     const info = p && state.pinfo[i] ? `<tr class="subrow"><td colspan="5">${postInfoHtml(l.post)}</td></tr>` : "";
     const doc = k && (k.filer.length || k.mast || k.fraTil) ? `<tr class="subrow"><td colspan="5">${lineDocForm(l, i, k, masts)}</td></tr>` : "";
     return main + info + doc;
@@ -1221,7 +1227,7 @@ function renderFejl() {
   const eft = draft.type === "Eftersyn";
   document.getElementById("omr-req").hidden = eft; document.getElementById("sit-req").hidden = eft;
   const rt = responsTid(draft);
-  document.getElementById("klasse-info").innerHTML = eft && !rt ? "Fejltype er ikke påkrævet ved eftersyn." : rt
+  document.getElementById("klasse-info").innerHTML = eft ? "" : rt
     ? `<b>${rt.f.klasser.map(klasseNavn).join(" eller ")}.</b> ${rt.respFrist ? `Arbejdet skal startes senest ${dkStamp(rt.respFrist)}${rt.flere ? " (strengeste klasse; bygherren kan vælge den anden ved tilsyn)" : ""}` : "Frist efter aftale"}.`
     : "";
 }
@@ -1353,7 +1359,7 @@ function bindForm() {
   f.addEventListener("change", e => {
     const t = e.target;
     const igen = () => setTimeout(() => { if (!draft || !document.getElementById("lines-body")) return; const a = document.activeElement?.id; syncUdsk(); renderLines(); renderUdsk(); preCheck(); if (a) document.getElementById(a)?.focus(); }, 0);
-    if (t.dataset.k === "post") { const l = draft.linjer[+t.dataset.i]; l.post = t.value; l.pris = POST[t.value]?.pris || 0; l.dok = {}; l.filer = {}; state.touched.add(t.id); igen(); }
+    if (t.dataset.k === "post") { const l = draft.linjer[+t.dataset.i]; rydKladdeFiler({ linjer: [l] }); l.post = t.value; l.pris = POST[t.value]?.pris || 0; l.dok = {}; l.filer = {}; state.touched.add(t.id); igen(); }
     if (t.dataset.k === "antal") { const l = draft.linjer[+t.dataset.i]; if (Number.isFinite(l.antal)) delete l.raw; state.touched.add(t.id); igen(); }
     if (t.dataset.lk && t.tagName === "SELECT") {
       const l = draft.linjer[+t.dataset.ld]; l.dok ||= {};
@@ -1380,7 +1386,7 @@ function bindForm() {
   });
   f.addEventListener("click", e => {
     const d = e.target.closest("[data-del]");
-    if (d) { draft.linjer.splice(+d.dataset.del, 1); state.pinfo = {}; renderLines(); renderUdsk(); preCheck(); }
+    if (d) { const [ud] = draft.linjer.splice(+d.dataset.del, 1); if (ud && !draft.retur) rydKladdeFiler({ linjer: [ud] }); state.pinfo = {}; renderLines(); renderUdsk(); preCheck(); }
     const pi = e.target.closest("[data-pinfo]");
     if (pi) { state.pinfo[pi.dataset.pinfo] = !state.pinfo[pi.dataset.pinfo]; renderLines(); }
     const lfd = e.target.closest("[data-lfdel]");
@@ -1405,7 +1411,7 @@ function bindForm() {
   document.getElementById("k-resume")?.addEventListener("click", async () => { draft = { ...newDraft(), ...storedDraft().d }; state.tried = false; state.pinfo = {}; const tabt = await hentKladdeFiler(draft); render(); if (tabt) toast(`${tabt} ${tabt === 1 ? "fil" : "filer"} kunne ikke hentes fra enheden og skal vælges igen.`); });
   document.getElementById("k-drop")?.addEventListener("click", async () => { if (await askConfirm("Kassér kladden?", "Kladden kan ikke hentes igen.", "Kassér")) { clearDraft(); render(); } });
   document.getElementById("f-clear")?.addEventListener("click", async () => { if (draftHas(draft) && !await askConfirm("Ryd formularen?", "Alt, du har skrevet, bliver slettet.", "Ryd formularen")) return; clearDraft(); draft = newDraft(); draftDirty = false; state.tried = false; state.pinfo = {}; fillForm(); });
-  document.getElementById("f-example")?.addEventListener("click", async () => { if (draftHas(draft) && !await askConfirm("Erstat det, du har skrevet?", "Eksemplet erstatter alt i formularen.", "Udfyld eksempel")) return; draft = exampleDraft(); draftDirty = true; state.tried = false; state.pinfo = {}; fillForm(); });
+  document.getElementById("f-example")?.addEventListener("click", async () => { if (draftHas(draft) && !await askConfirm("Erstat det, du har skrevet?", "Eksemplet erstatter alt i formularen.", "Udfyld eksempel")) return; rydKladdeFiler(draft); clearDraft(); draft = exampleDraft(); draftDirty = true; state.tried = false; state.pinfo = {}; fillForm(); });
   const leave = async () => {
     const back = draft.anm && !draft.editId ? "anm" : "mine";
     if (draftDirty && !await askConfirm(draft.editId ? "Kassér dine rettelser?" : "Annullér den nye sag?", draft.editId ? "Sagen beholdes, som den var, før du begyndte at rette." : "Det, du har skrevet, bliver slettet.", draft.editId ? "Kassér rettelserne" : "Annullér sagen", "Bliv")) return;
@@ -1443,7 +1449,7 @@ function bindForm() {
     if (editing) delete state.dec[c.id];
     clearDraft(editing ? c.id : undefined); draftDirty = false;
     toast(`${c.sagsnr} ${retur ? "genindsendt" : "sendt"} til kontrol`);
-    draft = null; state.tried = false; state.pinfo = {}; state.vtab = "mine"; reveal(c); reveal(c, state.lf, "vsel"); render(); window.scrollTo(0, 0);
+    draft = null; state.tried = false; state.pinfo = {}; state.vtab = "mine"; reveal(c); reveal(c, state.lf, "vsel"); listPane.ro = Date.now(); render(); window.scrollTo(0, 0);
   });
 }
 
@@ -2628,8 +2634,10 @@ function renderReport(body, role, sel) {
   document.getElementById("r-new")?.addEventListener("click", async () => {
     // the case from this report is already being written: go back to it
     if (draft?.anm === sel.id && !draft.editId) { state.vtab = "ny"; render(); window.scrollTo(0, 0); return; }
+    const gemt = !draftHas(draft) ? storedDraft() : null;
+    if (gemt?.d.anm === sel.id) { draft = { ...newDraft(), ...gemt.d }; await hentKladdeFiler(draft); draftDirty = true; state.tried = false; state.pinfo = {}; state.vtab = "ny"; render(); window.scrollTo(0, 0); return; }
     // a new case that is already being written would be replaced: ask first
-    const kept = draft && !draft.editId && draftHas(draft) && draft.anm !== sel.id ? draft : !draft && storedDraft() ? storedDraft().d : null;
+    const kept = draft && !draft.editId && draftHas(draft) && draft.anm !== sel.id ? draft : !draftHas(draft) && storedDraft() ? storedDraft().d : null;
     if (kept && !await askConfirm("Du har en påbegyndt sag", `Sagen${kept.anlaeg ? ` på ${kept.anlaeg}` : ""} er ikke gemt. Opretter du en sag fra ${sel.nr}, kasseres den.`, "Kassér og opret", "Annullér")) return;
     if (kept) clearDraft();
     draft = draftFromReport(reports.find(r => r.id === sel.id)); draftDirty = false; state.tried = false; state.pinfo = {}; state.vtab = "ny"; render(); window.scrollTo(0, 0);

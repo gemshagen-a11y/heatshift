@@ -287,7 +287,7 @@ legend + * { clear: both; }
   .btn, .filebtn { min-height: 44px; }
   .btn.small { min-height: 40px; }
   .form .btn.link, .crumbs button { min-height: 36px; }
-  .btn.link.fdel { min-width: 40px; min-height: 40px; }
+  .btn.link.fdel, .lines [data-pinfo], .lines [data-del], .lines [data-edel], .lines [data-udel] { min-width: 40px; min-height: 40px; justify-content: center; }
   input[type="checkbox"], input[type="radio"] { width: 20px; height: 20px; }
   table.lines, table.lines tbody, table.lines tfoot { display: block; width: 100%; }
   table.lines thead { display: none; }
@@ -633,7 +633,7 @@ tfoot tr.sum td { border-top: 2px solid var(--line-strong); }
 body { font: 14px/1.5 var(--font); font-feature-settings: "tnum" 1; }
 .page-h h1, .rec-h h1, .rec-h h2.rec-nr { font-size: 24px; font-weight: 600; letter-spacing: -.015em; }
 /* identifiers read as codes: case, report, invoice, post and serial numbers */
-.qtop .sag, td.id, .rec-h h1, .rec-h h2.rec-nr, .tlist b:first-child, .lines td:nth-child(2), .mono { font-family: var(--mono); font-weight: 500; letter-spacing: -.01em; }
+.qtop .sag, td.id, .rec-h h1, .rec-h h2.rec-nr, .tlist b:first-child, #lines-box td:nth-child(2), .mono { font-family: var(--mono); font-weight: 500; letter-spacing: -.01em; }
 input.mono { font-family: var(--font); }
 
 /* 3. Header: a dark band with a signal-head mark ----------------------------------------------- */
