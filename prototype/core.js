@@ -1200,7 +1200,7 @@ function publicFaktura(f) {
     betalinger: (f.betalinger || []).map(b => ({ dato: b.dato, beloeb: b.beloeb, ...(b.kredit ? { kredit: b.kredit } : {}), tid: t(b.tid) })),
     rykkere: (f.rykkere || []).map(r => ({ dato: r.dato, tid: t(r.tid) })),
     indsigelser: (f.indsigelser || []).map(i => ({ sag: i.sag, sagsnr: i.sagsnr, tekst: i.tekst, af: i.af, tid: i.tid,
-      svar: i.svar ? { udfald: i.svar.udfald, tekst: i.svar.tekst, tid: i.svar.tid, ...(i.svar.forfald ? { forfald: i.svar.forfald } : {}) } : null })),
+      svar: i.svar ? { udfald: i.svar.udfald, tekst: i.svar.tekst, tid: i.svar.tid, af: "Hovedstadens Letbane", ...(i.svar.forfald ? { forfald: i.svar.forfald } : {}) } : null })),
     historik: [] };
 }
 // Approved cases not on any invoice yet: they go on next month's draft
@@ -1357,6 +1357,8 @@ function saveTilsyn(all, d, c, who) {
   const t = {
     id: old ? old.id : String(d.newId || ""), nr: old ? old.nr : nytTilsynNr(all, d.dato), dato: d.dato,
     sag: c ? c.id : null, kryds, sagsnr: c ? c.sagsnr : str(d.sagsnr, 40), komponent: str(d.komponent, 120),
+    // the version the form was loaded from goes with it, so the server can refuse a stale copy
+    ...(d.rev != null || old?.rev != null ? { rev: d.rev ?? old.rev } : {}),
     fejl: f.id, klasse: tal.includes(d.klasse) ? d.klasse : "", metode: METODER.includes(d.metode) ? d.metode : METODER[0], checks,
     anmeldt: c ? "" : stamp(d.anmeldt), start: c ? "" : stamp(d.start), slut: c ? "" : stamp(d.slut), aftalt: !!d.aftalt,
     note: str(d.note, 4000), fotos: fileList(d.fotos), afvStatus: AFV_STATUS.includes(d.afvStatus) ? d.afvStatus : "Åben",

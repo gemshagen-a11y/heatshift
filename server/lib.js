@@ -42,6 +42,8 @@ db.exec(`
   -- INSERT OR REPLACE would remove an old row without the delete trigger: an insert may only add a new, higher id
   -- (an id the database assigns itself is -1 inside the trigger)
   DROP TRIGGER IF EXISTS audit_no_replace;
+  DROP TRIGGER IF EXISTS audit_positive_id;
+  CREATE TRIGGER audit_positive_id AFTER INSERT ON audit WHEN NEW.id <= 0 BEGIN SELECT RAISE(ABORT, 'audit log is append-only'); END;
   CREATE TRIGGER audit_no_replace BEFORE INSERT ON audit WHEN NEW.id IS NOT NULL AND NEW.id >= 0 AND NEW.id <= (SELECT COALESCE(MAX(id), 0) FROM audit) BEGIN SELECT RAISE(ABORT, 'audit log is append-only'); END;
 `);
 // Databases made before the finance role existed: rebuild the users table with the new role list

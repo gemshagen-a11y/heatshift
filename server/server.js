@@ -274,7 +274,7 @@ const routes = [
     const t = L.tx(() => {
       const all = L.allTilsyn(), key = String(draft.id || draft.newId || ""), old = all.find(x => x.id === key);
       // an inspection that was changed by someone else after this copy was loaded is not overwritten
-      if (old && draft.rev != null && Number(draft.rev) !== (old.rev || 0)) throw new HttpError(409, "Tilsynet er ændret af en anden, siden du åbnede det. Genindlæs siden, og prøv igen.");
+      if (old && Number(draft.rev ?? 0) !== (old.rev || 0)) throw new HttpError(409, "Tilsynet er ændret af en anden, siden du åbnede det. Genindlæs siden, og prøv igen.");
       // an inspection stays on the case it was made for
       const sagId = old?.sag || (draft.sag ? String(draft.sag) : null), c = sagId ? findCase(sagId) : null;
       const fotos = resolveFiles(u, draft.fotos, old ? old.fotos : []);
