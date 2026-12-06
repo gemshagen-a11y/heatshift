@@ -169,11 +169,11 @@ const done = r => { if (r.error) throw new HttpError(422, r.error); return r.cas
 // Most reads find nothing to make, so the write lock is only taken when drafts are due, and the check is repeated under it.
 function fakturaer(cases = L.allCases()) {
   const fakt = L.allFakturaer();
-  if (!core.danKladder(fakt, cases, core.today(), () => "").length) return fakt;
+  if (!core.danKladder(fakt, cases, core.today(), () => "").length) return core.syncKredit(fakt);
   return L.tx(() => {
     const fakt = L.allFakturaer();
     core.danKladder(fakt, L.allCases(), core.today(), () => crypto.randomUUID()).forEach(f => { L.saveFaktura(f); L.audit(null, "Fakturakladde dannet", null, `${f.nr} ${f.myndighed}, ${f.linjer.length} sager`); });
-    return fakt;
+    return core.syncKredit(fakt);
   });
 }
 // Finance and the Employer see everything; a road authority sees its own invoices once they are sent
@@ -191,7 +191,7 @@ function fakturaAction(roles, fn) {
     const p = obj(await readJson(req, 1e5));
     fakturaer();
     L.tx(() => {
-      const fakt = L.allFakturaer(), f = fakt.find(x => x.id === id) || fakNotFound();
+      const fakt = core.syncKredit(L.allFakturaer()), f = fakt.find(x => x.id === id) || fakNotFound();
       if (u.role === "myn" && (f.myndighed !== u.myndighed || f.status === "kladde")) fakNotFound();
       fakUpToDate(f, p.rev);
       const r = fn(u, p, f, fakt);
@@ -444,8 +444,8 @@ const routes = [
     err(core.registrerBetaling(f, { dato: p.dato, beloeb: p.beloeb }, fakWho(u))) || { audit: "Betaling registreret", detail: `${core.kr(f.betalinger.at(-1).beloeb)} den ${f.betalinger.at(-1).dato}` })],
   ["POST", /^\/api\/fakturaer\/([^/]+)\/rykker$/, fakturaAction(["okonomi"], (u, p, f) =>
     err(core.registrerRykker(f, { dato: p.dato, note: p.note }, fakWho(u))) || { audit: "Rykker registreret", detail: p.dato })],
-  ["POST", /^\/api\/fakturaer\/([^/]+)\/indsigelse$/, fakturaAction(["myn"], (u, p, f) =>
-    err(core.indsigelse(f, { sag: String(p.sag || ""), tekst: p.tekst }, fakWho(u))) || { audit: "Indsigelse mod faktura", detail: f.indsigelser.at(-1).sagsnr })],
+  ["POST", /^\/api\/fakturaer\/([^/]+)\/indsigelse$/, fakturaAction(["myn"], (u, p, f, fakt) =>
+    err(core.indsigelse(f, { sag: String(p.sag || ""), tekst: p.tekst }, fakWho(u), fakt)) || { audit: "Indsigelse mod faktura", detail: f.indsigelser.at(-1).sagsnr })],
   ["POST", /^\/api\/fakturaer\/([^/]+)\/svar$/, fakturaAction(["okonomi", "kontrol"], (u, p, f, fakt) => {
     const r = core.svarIndsigelse(fakt, f, { sag: String(p.sag || ""), udfald: p.udfald, tekst: p.tekst }, fakWho(u), L.allCases(), () => crypto.randomUUID());
     return r.error ? r : { save: r.kredit ? [f, r.kredit] : [f], audit: "Indsigelse besvaret", detail: `${p.udfald}${r.kredit ? ", kreditnota " + r.kredit.nr : ""}` };

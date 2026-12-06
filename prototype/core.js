@@ -948,7 +948,8 @@ const godkendtTid = c => c.afgjort || (c.log || []).filter(e => e.fra === BYG &&
 // team checks it, sends the real e-invoice from the finance system, enters its number here and registers payments.
 // An undone decision on an invoiced case gives a credit note draft at once. Nothing here sends mail.
 const FAKTURA = { momsSats: 0.25, betalingsfrist: 30 }; // VAT is switched off by setting momsSats to 0
-const r2 = n => Math.round(n * 100) / 100;
+// rounds to whole øre, half away from zero, without floating-point slips (1.005 → 1.01)
+const r2 = n => { const v = Math.round(+(Math.abs(n) * 100).toFixed(6)) / 100; return n < 0 ? -v : v; };
 const fakMaaned = c => godkendtTid(c).slice(0, 7);
 // a case credited after an objection is not invoiced again, unless the decision is made again later
 const krediteretEfterIndsigelse = (fakt, c) => fakt.some(f => (f.indsigelser || []).some(i => i.sag === c.id && i.svar?.udfald === "krediteres" && i.svar.tid >= godkendtTid(c)));
@@ -958,12 +959,27 @@ const linjeSum = (fakt, sag) => r2(fakt.reduce((t, f) => t + f.linjer.filter(l =
 // betalt: real payments; krediteret: credit notes set off against this invoice.
 // On a credit note, rest is what HL still has to pay back to the authority (the part that could not be set off).
 function fakturaTotal(f) {
-  const ekskl = r2(f.linjer.reduce((t, l) => t + l.beloeb, 0)), moms = r2(ekskl * (f.momsSats || 0)), inkl = r2(ekskl + moms);
+  // moms is computed in whole øre; momsFast is set on the last credit note for an invoice so credits never exceed it
+  const ekskl = r2(f.linjer.reduce((t, l) => t + l.beloeb, 0)), moms = typeof f.momsFast === "number" ? f.momsFast : r2(ekskl * (f.momsSats || 0)), inkl = r2(ekskl + moms);
   const sum = fn => r2((f.betalinger || []).filter(fn).reduce((t, b) => t + b.beloeb, 0)), betalt = sum(b => !b.kredit), krediteret = sum(b => b.kredit);
   return { ekskl, moms, inkl, betalt, krediteret, rest: f.type === "kredit" ? r2(Math.max(0, (f.tilbage || 0) - betalt)) : r2(inkl - betalt - krediteret) };
 }
 // Amount incl. VAT on an invoice that is under an open objection: it is not overdue while the objection is open
 const omtvistet = f => r2((f.indsigelser || []).filter(i => !i.svar).reduce((t, i) => t + (f.linjer.find(l => l.sag === i.sag)?.beloeb || 0), 0) * (1 + (f.momsSats || 0)));
+// Credit notes not sent yet for an invoice: HL has decided to credit the amount, so it is paused like a disputed amount.
+// Kept on the invoice as kreditKladde; syncKredit recomputes it from the list of invoices.
+function syncKredit(fakt) {
+  const m = new Map(), sager = new Map();
+  fakt.forEach(k => { if (k.type === "kredit" && k.status === "kladde" && k.kreditFor) {
+    m.set(k.kreditFor, r2((m.get(k.kreditFor) || 0) + fakturaTotal(k).inkl)); sager.set(k.kreditFor, [...(sager.get(k.kreditFor) || []), ...k.linjer.map(l => l.sag)]); } });
+  fakt.forEach(f => { if (f.type === "faktura") { const v = m.get(f.nr) || 0; if (v) { f.kreditKladde = v; f.kreditSager = sager.get(f.nr); } else { delete f.kreditKladde; delete f.kreditSager; } } });
+  return fakt;
+}
+// What of the unpaid amount is paused: first the disputed part, then what waits for a credit note
+function pause(f) {
+  const rest = fakturaTotal(f).rest, tvist = r2(Math.min(rest, omtvistet(f)));
+  return { tvist, kredit: r2(Math.min(rest - tvist, f.kreditKladde || 0)) };
+}
 // kladde, sendt, delvis (partly paid), forfalden (overdue), indsigelse (only the disputed part is unpaid after the due date),
 // betalt, krediteret (fully credited). A sent credit note is afregnet, or tilbagebetales while a refund is owed.
 function fakturaStatus(f, idag = today()) {
@@ -972,10 +988,13 @@ function fakturaStatus(f, idag = today()) {
   if (f.type === "kredit") return t.rest > 0 ? "tilbagebetales" : "afregnet";
   if ((f.kreditSum || 0) >= t.inkl - 0.004) return "krediteret";
   if (t.rest <= 0) return t.betalt > 0 ? "betalt" : "krediteret";
-  if (f.forfald && f.forfald < idag) return t.rest - Math.min(t.rest, omtvistet(f)) > 0.004 ? "forfalden" : "indsigelse";
+  // when all that is unpaid is disputed or waits for a credit note, that is the status, before and after the due date
+  const p = pause(f);
+  if (t.rest - p.tvist - p.kredit <= 0.004) return p.tvist > 0 ? "indsigelse" : "kreditventer";
+  if (f.forfald && f.forfald < idag) return "forfalden";
   return t.betalt > 0 ? "delvis" : "sendt";
 }
-const FAKTURA_STATUS = { kladde: "Kladde", sendt: "Sendt", delvis: "Delvist betalt", forfalden: "Forfalden", indsigelse: "Afventer indsigelse", betalt: "Betalt", krediteret: "Krediteret", afregnet: "Afregnet", tilbagebetales: "Skal tilbagebetales" };
+const FAKTURA_STATUS = { kladde: "Kladde", sendt: "Sendt", delvis: "Delvist betalt", forfalden: "Forfalden", indsigelse: "Afventer indsigelse", kreditventer: "Afventer kreditnota", betalt: "Betalt", krediteret: "Krediteret", afregnet: "Afregnet", tilbagebetales: "Skal tilbagebetales" };
 const fakLinje = c => ({ sag: c.id, sagsnr: c.sagsnr, anlaeg: c.anlaeg, type: c.type, dato: c.dato, godkendt: godkendtTid(c).slice(0, 10), arbejde: str(c.arbejde, 200), beloeb: r2(approved(c)) });
 function nytFakNr(fakt, type, maaned) {
   const pre = `${type === "kredit" ? "KG" : "FG"}-${maaned.slice(2, 4)}${maaned.slice(5, 7)}-`;
@@ -1010,7 +1029,11 @@ function nyKredit(fakt, c, org, beloeb, grund, who, newId) {
   const line = org.linjer.find(l => l.sag === c.id) || fakLinje(c);
   const k = nyFaktura(fakt, "kredit", org.myndighed, today().slice(0, 7), newId(), `Kreditnota dannet: ${grund}`);
   k.kreditFor = org.nr; k.linjer.push({ ...line, beloeb: r2(beloeb) }); k.historik[0].af = who;
-  fakt.push(k); return k;
+  // rounding: all credits for an invoice together never exceed the invoice incl. moms
+  const brugt = r2(fakt.filter(x => x.type === "kredit" && x.kreditFor === org.nr).reduce((t, x) => t + fakturaTotal(x).inkl, 0));
+  const t = fakturaTotal(k), max = r2(fakturaTotal(org).inkl - brugt);
+  if (t.inkl > max && max >= t.ekskl) k.momsFast = r2(max - t.ekskl);
+  fakt.push(k); syncKredit(fakt); return k;
 }
 // The Employer undoes a decision: off the draft if not sent yet, otherwise a credit note draft at once
 function fakturaVedFortryd(fakt, c, who, newId) {
@@ -1024,7 +1047,7 @@ function fakturaVedFortryd(fakt, c, who, newId) {
   const rest = linjeSum(fakt, c.id);
   if (rest > 0) {
     const org = fakt.filter(f => f.type === "faktura" && f.status !== "kladde" && f.linjer.some(l => l.sag === c.id)).pop();
-    if (org) out.changed.push(nyKredit(fakt, c, org, rest, `afgørelsen på ${c.sagsnr} er fortrudt efter fakturering (${org.nr}).`, who, newId));
+    if (org) { out.changed.push(nyKredit(fakt, c, org, rest, `afgørelsen på ${c.sagsnr} er fortrudt efter fakturering (${org.nr}).`, who, newId)); if (!out.changed.includes(org)) out.changed.push(org); }
   }
   // an open objection against the case is answered by the credit note
   fakt.filter(f => (f.indsigelser || []).some(i => i.sag === c.id && !i.svar)).forEach(f => {
@@ -1045,8 +1068,12 @@ function sendFaktura(f, d, who, stam, org, alle) {
   const art = f.type === "kredit" ? "kreditnotaens" : "fakturaens";
   if (!fakNr(d.fakturanr)) return `Skriv ${art} nummer fra økonomisystemet.`;
   if ((alle || []).some(x => x.id !== f.id && x.sendt?.fakturanr && x.sendt.fakturanr.toLowerCase() === fakNr(d.fakturanr).toLowerCase())) return `Nummeret ${fakNr(d.fakturanr)} er allerede brugt på en anden faktura.`;
-  if (!gyldigDato(d.dato) || d.dato > today()) return "Skriv en gyldig dato (ikke i fremtiden).";
+  if (!gyldigDato(d.dato)) return "Skriv datoen som dd.mm.åååå.";
+  if (d.dato > today()) return "Datoen må ikke ligge i fremtiden.";
   if (d.dato < `${f.maaned}-01`) return `Datoen kan ikke ligge før ${maanedNavn(f.maaned)}.`;
+  if (f.type === "kredit" && org?.sendt?.dato && d.dato < org.sendt.dato) return `Kreditnotaen kan ikke dateres før fakturaen ${org.nr} (${dk(org.sendt.dato)}).`;
+  const sidst = f.linjer.map(l => l.godkendt || "").sort().pop();
+  if (f.type !== "kredit" && sidst && d.dato < sidst) return `Fakturadatoen kan ikke ligge før den sidste godkendelse på fakturaen (${dk(sidst)}).`;
   f.status = "sendt"; f.sendt = { dato: d.dato, fakturanr: fakNr(d.fakturanr), af: who, tid: nowStamp() };
   f.forfald = f.type === "kredit" ? d.dato : addDays(d.dato, FAKTURA.betalingsfrist); f.stamdata = stam ? { ...stam } : null;
   fakLog(f, who, `Markeret som sendt. Nummer i økonomisystemet: ${f.sendt.fakturanr}, dato ${dk(d.dato)}${f.type === "kredit" ? "" : `, forfald ${dk(f.forfald)}`}.`);
@@ -1060,6 +1087,7 @@ function sendFaktura(f, d, who, stam, org, alle) {
     } else if (org) fakLog(org, who, `Kreditnota ${f.nr} på ${kr(k)} er sendt.`);
     // what could not be set off has already been paid by the authority and is paid back
     f.tilbage = r2(k - mod);
+    if (alle) syncKredit(alle);
     f.afregning = mod >= k ? `Modregnet i ${org.nr}.` : mod > 0 ? `${kr(mod)} modregnet i ${org.nr}. ${kr(f.tilbage)} skal tilbagebetales.` : `${org ? org.nr : "Fakturaen"} var betalt. ${kr(f.tilbage)} skal tilbagebetales.`;
     fakLog(f, who, f.afregning);
   }
@@ -1080,16 +1108,20 @@ function registrerBetaling(f, d, who) {
 }
 function registrerRykker(f, d, who) {
   if (fakturaStatus(f) !== "forfalden") return "Der kan kun sendes rykker på en forfalden faktura (ikke på et beløb under indsigelse).";
-  if (!gyldigDato(d.dato) || d.dato > today() || d.dato <= f.forfald) return "Skriv en gyldig dato for rykkeren (efter forfaldsdatoen).";
+  if (!gyldigDato(d.dato)) return "Skriv datoen som dd.mm.åååå.";
+  if (d.dato > today()) return "Datoen må ikke ligge i fremtiden.";
+  if (d.dato <= f.forfald) return `Rykkeren skal dateres efter forfaldsdatoen (${dk(f.forfald)}).`;
+  const forrige = f.rykkere.at(-1)?.dato;
+  if (forrige && d.dato <= forrige) return `Rykkeren skal dateres efter den forrige rykker (${dk(forrige)}).`;
   f.rykkere.push({ dato: d.dato, note: str(d.note, 500), af: who, tid: nowStamp() });
   fakLog(f, who, `Rykker ${f.rykkere.length} registreret den ${dk(d.dato)}.`);
   return null;
 }
-function indsigelse(f, d, who) {
+function indsigelse(f, d, who, fakt) {
   if (f.type !== "faktura" || f.status === "kladde") return "Der kan kun gøres indsigelse mod en sendt faktura.";
   const l = f.linjer.find(x => x.sag === d.sag);
   if (!l) return "Sagen står ikke på fakturaen.";
-  if (f.indsigelser.some(i => i.sag === d.sag && i.svar?.udfald === "krediteres")) return "Sagen er allerede krediteret.";
+  if (f.indsigelser.some(i => i.sag === d.sag && i.svar?.udfald === "krediteres") || (fakt && linjeSum(fakt, d.sag) <= 0) || (f.kreditSager || []).includes(d.sag)) return "Sagen er allerede krediteret.";
   if (f.indsigelser.some(i => i.sag === d.sag && !i.svar)) return "Der er allerede en åben indsigelse mod sagen.";
   const tekst = str(d.tekst, 2000);
   if (tekst.length < 5) return "Skriv, hvad indsigelsen går ud på.";
@@ -1104,6 +1136,7 @@ function svarIndsigelse(fakt, f, d, who, cases, newId) {
   if (!["fastholdt", "krediteres"].includes(d.udfald)) return { error: "Vælg, om fakturaen fastholdes, eller sagen krediteres." };
   const tekst = str(d.tekst, 2000);
   if (tekst.length < 3) return { error: "Skriv et svar til myndigheden." };
+  if (d.udfald === "fastholdt" && linjeSum(fakt, d.sag) <= 0) return { error: "Sagen krediteres allerede, fordi Bygherren har fortrudt afgørelsen. Vælg «Sagen krediteres»." };
   i.svar = { udfald: d.udfald, tekst, af: who, tid: nowStamp() };
   fakLog(f, who, `Svar på indsigelse mod ${i.sagsnr}: ${d.udfald === "krediteres" ? "krediteres" : "fastholdt"}. ${tekst}`);
   let kredit = null;
@@ -1123,7 +1156,7 @@ function fakNoegletal(fakt, idag = today()) {
   const fk = sendt.filter(f => f.type === "faktura"), kn = sendt.filter(f => f.type === "kredit");
   const bet = fk.flatMap(f => f.betalinger.filter(b => !b.kredit));
   // the part under an open objection is not overdue: it waits with the rest
-  const aabne = fk.map(f => { const t = fakturaTotal(f), tvist = r2(Math.min(t.rest, omtvistet(f))), due = f.forfald < idag; return { f, t, tvist, due, forf: due ? r2(t.rest - tvist) : 0, venter: due ? tvist : t.rest }; }).filter(x => x.t.rest > 0);
+  const aabne = fk.map(f => { const t = fakturaTotal(f), p = pause(f), hold = r2(p.tvist + p.kredit), due = f.forfald < idag; return { f, t, tvist: p.tvist, kv: p.kredit, due, forf: due ? r2(t.rest - hold) : 0, venter: due ? hold : t.rest }; }).filter(x => x.t.rest > 0);
   const forf = aabne.filter(x => x.forf > 0), venter = aabne.filter(x => x.venter > 0);
   // next due date: only invoices not yet due
   const naeste = aabne.filter(x => !x.due).sort((a, b) => a.f.forfald.localeCompare(b.f.forfald));
@@ -1132,7 +1165,7 @@ function fakNoegletal(fakt, idag = today()) {
     betaltIAar: sum(bet.filter(b => b.dato.startsWith(y)), b => b.beloeb), betaltSidsteAar: sum(bet.filter(b => b.dato.startsWith(ly)), b => b.beloeb),
     faktureretIAar: sum(fk.filter(f => f.sendt.dato.startsWith(y)), f => fakturaTotal(f).inkl), krediteretIAar: sum(kn.filter(f => f.sendt.dato.startsWith(y)), f => fakturaTotal(f).inkl),
     venter: sum(venter, x => x.venter), venterAntal: venter.length, forfaldent: sum(forf, x => x.forf), forfaldentAntal: forf.length,
-    omtvistet: sum(aabne, x => x.tvist),
+    omtvistet: sum(aabne, x => x.tvist), afventerKredit: sum(aabne, x => x.kv),
     tilgode: sum(kn, f => fakturaTotal(f).rest), tilgodeAntal: kn.filter(f => fakturaTotal(f).rest > 0).length,
     naeste: naesteDato ? { dato: naesteDato, beloeb: sum(sammeDag, x => x.t.rest), antal: sammeDag.length, nr: sammeDag[0].f.nr, id: sammeDag[0].f.id } : null, kladder: fakt.filter(f => f.status === "kladde").length,
   };
@@ -1277,7 +1310,7 @@ const api = {
   FEJLKATALOG, FEJL, normFejl, initReport, OMRAADER, OMRAADER_TILSYN, fejlOpslag, klasseNavn, frist, responsTid, fmtMin, isStamp, isTime, dkStamp, arbejdsdag, vinduet,
   KATEGORIER, EFTERSYN_POSTER, TEGNINGER, kildeFor, KOMPONENTTYPER, KTYPE, POST_KTYPE, AARSAGER, GARANTI_AARSAGER, grundbestand, idriftsat, register, aktive, underGaranti, addMonths, monthsBetween, fmtAge,
   runChecks, worst, missingFields, HL_MYN, egenMyndighed, eftersynStatus, responsUr, godkendtTid, stampMin, FAKTURA, FAKTURA_STATUS, MAANEDER, maanedNavn, fakturerbar, linjeSum, fakturaTotal, fakturaStatus, danKladder, fakturaVedFortryd,
-  sendFaktura, registrerBetaling, omtvistet, gyldigDato, antalProblem, HELE_ENHEDER, MAKS_ANTAL, NO_REPORT_TYPES, egenReport, registrerRykker, indsigelse, svarIndsigelse, normStam, eanOk, cvrOk, seedFakturaer, seedStamdata, addDays, ikkeFaktureret, forfaldenDage, fakNoegletal, MYNDIGHEDER, publicCase, caseFields, draftProblem, submitCase, resubmitCase, decideCase, markSheet,
+  sendFaktura, registrerBetaling, omtvistet, syncKredit, pause, r2, gyldigDato, antalProblem, HELE_ENHEDER, MAKS_ANTAL, NO_REPORT_TYPES, egenReport, registrerRykker, indsigelse, svarIndsigelse, normStam, eanOk, cvrOk, seedFakturaer, seedStamdata, addDays, ikkeFaktureret, forfaldenDage, fakNoegletal, MYNDIGHEDER, publicCase, caseFields, draftProblem, submitCase, resubmitCase, decideCase, markSheet,
   POSTTEKST, EJER, FILTYPER, DOKKRAV, dokKrav, mastAntal, MALING_KOMMUNER, INDEHOLDT, ENHEDER, FARVE, udskiftet, masterFor, allFiles, lineDok,
   createCase, updateCase, saveProblem, nextSagsnr,
   METODER, AFV_STATUS, CHECK_STATUS, ALLE_KLASSER, tilsynTider, tilsynFrister, tilsynResultat, tilsynHarAfv, tilsynAaben, tilsynAfvigelser, nytTilsynNr, saveTilsyn, SEED_TILSYN, withReport, HL, reportProblem, createReport, openReport, publicReport, SEED_REPORTS,

@@ -1981,8 +1981,8 @@ const finStore = {
       await this.load(); return fakturaer.find(x => x.id === f.id);
     }
     const who = this.who();
-    const e = action === "send" ? sendFaktura(f, d, who, stamdata[f.myndighed] || null, f.kreditFor ? fakturaer.find(x => x.nr === f.kreditFor) : null)
-      : action === "betaling" ? registrerBetaling(f, d, who) : action === "rykker" ? registrerRykker(f, d, who) : action === "indsigelse" ? indsigelse(f, d, who)
+    const e = action === "send" ? sendFaktura(f, d, who, stamdata[f.myndighed] || null, f.kreditFor ? fakturaer.find(x => x.nr === f.kreditFor) : null, fakturaer)
+      : action === "betaling" ? registrerBetaling(f, d, who) : action === "rykker" ? registrerRykker(f, d, who) : action === "indsigelse" ? indsigelse(f, d, who, fakturaer)
       : svarIndsigelse(fakturaer, f, d, who, cases, newFid).error;
     if (e) throw new ApiError(e);
     save(); return f;
@@ -1999,8 +1999,10 @@ function mineFakturaer() {
   if (state.role === "myn") return fakturaer.filter(f => f.myndighed === state.myn && f.status !== "kladde");
   return state.role === "lev" ? [] : fakturaer;
 }
-const FAK_PILL = { kladde: "warn", sendt: "info", delvis: "warn", forfalden: "bad", indsigelse: "warn", betalt: "ok", krediteret: "", afregnet: "", tilbagebetales: "warn" };
-const fakPill = f => { const s = fakturaStatus(f, TODAY), d = forfaldenDage(f, TODAY); return `<span class="pill ${FAK_PILL[s]}">${s === "forfalden" ? `Forfalden ${d} ${d === 1 ? "dag" : "dage"}` : FAKTURA_STATUS[s]}</span>`; };
+const FAK_PILL = { kladde: "warn", sendt: "info", delvis: "warn", forfalden: "bad", indsigelse: "warn", kreditventer: "warn", betalt: "ok", krediteret: "", afregnet: "", tilbagebetales: "warn" };
+// the road authority reads a refund from its own side: money it has to get back
+const fakStatusTekst = f => { const s = fakturaStatus(f, TODAY), d = forfaldenDage(f, TODAY); return s === "forfalden" ? `Forfalden ${d} ${d === 1 ? "dag" : "dage"}` : s === "tilbagebetales" && state.role === "myn" ? "Til gode" : FAKTURA_STATUS[s]; };
+const fakPill = f => `<span class="pill ${FAK_PILL[fakturaStatus(f, TODAY)]}">${fakStatusTekst(f)}</span>`;
 const fakArt = f => f.type === "kredit" ? "Kreditnota" : "Faktura";
 const fakPeriode = f => f.type === "kredit" ? `Kredit for ${f.kreditFor}` : maanedNavn(f.maaned);
 const krInput = n => n.toLocaleString("da-DK", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -2013,8 +2015,14 @@ const fakSort = (a, b) => (b.sendt?.dato || b.dannet).localeCompare(a.sendt?.dat
 const naesteKoersel = () => dk(addMonths(TODAY.slice(0, 8) + "01", 1));
 const harEan = m => !!stamdata[m]?.ean;
 
+// The road authority only knows the number on the e-invoice it received, so its list shows that number alone
 function fakTable(list, opts = {}) {
-  const myn = !opts.egen;
+  const myn = !opts.egen, ekst = state.role === "myn";
+  if (ekst) return `<div class="tbl-wrap"><table class="rt"><thead><tr><th>Fakturanr.</th><th>Periode</th><th>Dato</th><th>Forfald</th><th class="r">Beløb inkl. moms</th><th class="r">Mangler</th><th>Status</th></tr></thead>
+    <tbody>${list.map(f => { const t = fakturaTotal(f), k = f.type === "kredit";
+      return `<tr class="clickrow" data-fak="${esc(f.id)}" tabindex="0"><td class="id"><button class="btn link" style="padding:0" data-fak="${esc(f.id)}">${esc(f.sendt?.fakturanr || f.nr)}</button>${k ? ` <small class="hint">kreditnota</small>` : ""}</td>
+        <td>${esc(fakPeriode(f))}</td><td class="num">${f.sendt ? dk(f.sendt.dato) : "–"}</td><td class="num">${f.forfald && !k ? dk(f.forfald) : "–"}</td>
+        <td class="r num">${k ? "−" : ""}${kr(t.inkl)}</td><td class="r num">${k ? (t.rest ? `−${kr(t.rest)}` : "–") : kr(t.rest)}</td><td>${fakPill(f)}</td></tr>`; }).join("") || `<tr><td colspan="7" class="empty">${opts.tom || "Ingen fakturaer."}</td></tr>`}</tbody></table></div>`;
   return `<div class="tbl-wrap"><table class="rt"><thead><tr><th>Nr.</th>${myn ? "<th>Vejmyndighed</th>" : ""}<th>Periode</th><th>Nr. i økonomisystemet</th><th>Dato</th><th>Forfald</th><th class="r">Beløb inkl. moms</th><th class="r">Mangler</th><th>Status</th></tr></thead>
     <tbody>${list.map(f => { const t = fakturaTotal(f), k = f.type === "kredit";
       return `<tr class="clickrow" data-fak="${esc(f.id)}" tabindex="0"><td class="id"><button class="btn link" style="padding:0" data-fak="${esc(f.id)}">${esc(f.nr)}</button>${k ? ` <small class="hint">kreditnota</small>` : ""}</td>${myn ? `<td>${esc(f.myndighed)}</td>` : ""}
@@ -2029,13 +2037,14 @@ function bindFak(root, rerender) {
   });
 }
 const fakAntal = n => `${n} ${n === 1 ? "faktura" : "fakturaer"}`;
+const fakOgKredit = l => { const k = l.filter(f => f.type === "kredit").length; return `${fakAntal(l.length - k)}${k ? ` og ${k} ${k === 1 ? "kreditnota" : "kreditnotaer"}` : ""}`; };
 const finTiles = n => `<div class="tiles fin">
   <div class="tile"><span class="tl">Betalt i år</span><span class="tv num">${kr(n.betaltIAar)}</span><span class="ts">${TODAY.slice(0, 4)} indtil nu</span></div>
   <div class="tile"><span class="tl">Betalt sidste år</span><span class="tv num">${kr(n.betaltSidsteAar)}</span><span class="ts">Hele ${+TODAY.slice(0, 4) - 1}</span></div>
-  <div class="tile"><span class="tl">Venter på betaling</span><span class="tv num">${kr(n.venter)}</span><span class="ts">${fakAntal(n.venterAntal)}${n.omtvistet ? `, heraf ${kr(n.omtvistet)} under indsigelse` : ""}</span></div>
+  <div class="tile"><span class="tl">Venter på betaling</span><span class="tv num">${kr(n.venter)}</span><span class="ts">${fakAntal(n.venterAntal)}${n.omtvistet ? `, heraf ${kr(n.omtvistet)} under indsigelse` : ""}${n.afventerKredit ? `, heraf ${kr(n.afventerKredit)} afventer kreditnota` : ""}</span></div>
   <div class="tile${n.forfaldent ? " act bad" : ""}"><span class="tl">Forfaldent</span><span class="tv num"${n.forfaldent ? ' style="color:var(--error)"' : ""}>${kr(n.forfaldent)}</span><span class="ts">${fakAntal(n.forfaldentAntal)} over betalingsfristen</span></div>
   ${n.naeste ? `<button class="tile" data-fak="${esc(n.naeste.id)}"><span class="tl">Næste forfald</span><span class="tv num">${dk(n.naeste.dato)}</span><span class="ts">${kr(n.naeste.beloeb)}${n.naeste.antal > 1 ? ` · ${fakAntal(n.naeste.antal)}` : ` · ${esc(n.naeste.nr)}`}</span></button>`
-    : `<div class="tile"><span class="tl">Næste forfald</span><span class="tv num">–</span><span class="ts">${n.forfaldent ? "Kun forfaldne fakturaer" : "Intet udestående"}</span></div>`}
+    : `<div class="tile"><span class="tl">Næste forfald</span><span class="tv num">–</span><span class="ts">${n.forfaldent ? "Kun forfaldne fakturaer" : n.omtvistet ? "Afventer svar på indsigelse" : n.afventerKredit ? "Afventer kreditnota" : "Intet udestående"}</span></div>`}
   ${n.tilgode ? `<div class="tile act"><span class="tl">${state.role === "myn" ? "Til gode hos HL" : "Skal tilbagebetales"}</span><span class="tv num">${kr(n.tilgode)}</span><span class="ts">${n.tilgodeAntal} ${n.tilgodeAntal === 1 ? "kreditnota" : "kreditnotaer"}</span></div>` : ""}</div>`;
 // 12 months by invoice date: what is paid and what is not (credited amounts left out)
 function finChart(list) {
@@ -2054,7 +2063,7 @@ const hvemKort = af => af === "System" ? "⚙" : /Økonomi/i.test(af) ? "ØK" : 
 function mynHistorik(f) {
   const k = f.type === "kredit", e = [];
   if (f.sendt) e.push({ tid: f.sendt.tid, af: "Hovedstadens Letbane", tekst: `${k ? "Kreditnota" : "Faktura"} sendt med nr. ${f.sendt.fakturanr}.` });
-  f.betalinger.forEach(b => e.push({ tid: b.tid, af: b.kredit ? "Hovedstadens Letbane" : k ? "Hovedstadens Letbane" : state.myn, tekst: b.kredit ? `Kreditnota ${b.kredit} på ${kr(b.beloeb)} er modregnet.` : k ? `Tilbagebetalt ${kr(b.beloeb)}.` : `Betaling på ${kr(b.beloeb)} modtaget.` }));
+  f.betalinger.forEach(b => e.push({ tid: b.tid, af: "Hovedstadens Letbane", tekst: b.kredit ? `Kreditnota ${b.kredit} på ${kr(b.beloeb)} er modregnet.` : k ? `Tilbagebetalt ${kr(b.beloeb)}.` : `Betaling på ${kr(b.beloeb)} modtaget.` }));
   f.rykkere.forEach((r, i) => e.push({ tid: r.tid, af: "Hovedstadens Letbane", tekst: `Rykker ${i + 1} sendt.` }));
   f.indsigelser.forEach(i => { e.push({ tid: i.tid, af: i.af, tekst: `Indsigelse mod ${i.sagsnr}.` }); if (i.svar) e.push({ tid: i.svar.tid, af: "Hovedstadens Letbane", tekst: `Svar på indsigelsen mod ${i.sagsnr}: ${i.svar.udfald === "krediteres" ? "sagen krediteres" : "fakturaen fastholdes"}.` }); });
   return e.sort((a, b) => a.tid.localeCompare(b.tid));
@@ -2066,8 +2075,9 @@ function renderFaktura(body, f, back) {
   const caseOf = id => role === "kontrol" ? cases.find(c => c.id === id) : null;
   const mynSag = id => myn && cases.some(c => c.id === id && isApproved(c) && egenMyndighed(c.anlaeg, state.myn));
   const indOf = sag => f.indsigelser.filter(i => i.sag === sag).pop();
-  const indTag = i => !i ? "" : !i.svar ? `<span class="pill warn">Indsigelse åben</span>` : i.svar.udfald === "krediteres" ? `<span class="pill">Krediteret</span>` : `<span class="pill">Fastholdt</span>`;
-  const krediteret = sag => linjeSum(myn ? mineFakturaer() : fakturaer, sag) <= 0;
+  const indTag = (i, sag) => (f.kreditSager || []).includes(sag) && !k ? `<span class="pill">Krediteres</span>` : !i ? "" : !i.svar ? `<span class="pill warn">Indsigelse åben</span>` : i.svar.udfald === "krediteres" ? `<span class="pill">Krediteret</span>` : `<span class="pill">Fastholdt</span>`;
+  // a case is credited when its net is zero, or when a credit note for it is on the way (kreditSager)
+  const krediteret = sag => linjeSum(myn ? mineFakturaer() : fakturaer, sag) <= 0 || (f.kreditSager || []).includes(sag);
   const kanInd = myn && !k && sendt;
   const st = fakturaStatus(f, TODAY);
   const kredit = fakturaer.filter(x => x.kreditFor === f.nr && (!myn || x.status !== "kladde"));
@@ -2077,7 +2087,7 @@ function renderFaktura(body, f, back) {
     <tbody>${f.linjer.map(l => { const c = caseOf(l.sag), i = indOf(l.sag);
       return `<tr><td class="id">${c ? `<button class="btn link" style="padding:0" data-goto="${esc(c.id)}">${esc(l.sagsnr)}</button>` : mynSag(l.sag) ? `<button class="btn link" style="padding:0" data-msag="${esc(l.sag)}">${esc(l.sagsnr)}</button>` : esc(l.sagsnr)}</td><td><b>${esc(l.anlaeg)}</b> ${esc(ANL[l.anlaeg]?.navn || "")}</td>
         <td><span class="tag ${tyClass(l.type)}">${esc(l.type)}</span></td><td class="num">${dk(l.dato)}</td><td class="num">${dk(l.godkendt)}</td><td>${esc(l.arbejde || "")}</td><td class="r num">${sg}${kr(l.beloeb)}</td>
-        ${ekstra ? `<td class="noprint">${indTag(i)}${kanInd && (!i || (i.svar && i.svar.udfald !== "krediteres")) && !krediteret(l.sag) && state.fins !== l.sag ? ` <button class="btn small" data-ind="${esc(l.sag)}">Gør indsigelse</button>` : ""}</td>` : ""}</tr>`; }).join("")}</tbody>
+        ${ekstra ? `<td class="noprint">${indTag(i, l.sag)}${kanInd && (!i || (i.svar && i.svar.udfald !== "krediteres")) && !krediteret(l.sag) && state.fins !== l.sag ? ` <button class="btn small" data-ind="${esc(l.sag)}">Gør indsigelse</button>` : ""}</td>` : ""}</tr>`; }).join("")}</tbody>
     <tfoot>
       <tr><td colspan="6">Beløb ekskl. moms</td><td class="r num">${sg}${kr(t.ekskl)}</td>${tom}</tr>
       <tr><td colspan="6">Moms ${Math.round((f.momsSats || 0) * 100)} %</td><td class="r num">${sg}${kr(t.moms)}</td>${tom}</tr>
@@ -2085,7 +2095,7 @@ function renderFaktura(body, f, back) {
       ${sendt && !k ? `${t.betalt ? `<tr><td colspan="6">Betalt</td><td class="r num">−${kr(t.betalt)}</td>${tom}</tr>` : ""}
         ${t.krediteret ? `<tr><td colspan="6">Modregnet kreditnota</td><td class="r num">−${kr(t.krediteret)}</td>${tom}</tr>` : ""}
         <tr class="sum"><td colspan="6"><b>Mangler at betale</b></td><td class="r num"><b>${kr(t.rest)}</b></td>${tom}</tr>` : ""}
-      ${sendt && k && f.tilbage ? `<tr><td colspan="6">${myn ? "Til gode, tilbagebetales af HL" : "Skal tilbagebetales"}</td><td class="r num">${kr(f.tilbage)}</td>${tom}</tr>${t.betalt ? `<tr><td colspan="6">Tilbagebetalt</td><td class="r num">−${kr(t.betalt)}</td>${tom}</tr>` : ""}` : ""}
+      ${sendt && k && f.tilbage ? `<tr><td colspan="6">${myn ? "Til gode, tilbagebetales af HL" : "Skal tilbagebetales"}</td><td class="r num">${kr(f.tilbage)}</td>${tom}</tr>${t.betalt ? `<tr><td colspan="6">Tilbagebetalt</td><td class="r num">−${kr(t.betalt)}</td>${tom}</tr><tr class="sum"><td colspan="6"><b>Mangler at tilbagebetale</b></td><td class="r num"><b>${kr(t.rest)}</b></td>${tom}</tr>` : ""}` : ""}
     </tfoot></table></div>
     ${state.fins ? `<form class="card-b decide noprint" id="fi-form"><div class="field"><label for="fi-txt">Indsigelse mod ${esc(f.linjer.find(l => l.sag === state.fins)?.sagsnr || "")}</label>
       <textarea id="fi-txt" rows="3" maxlength="2000" placeholder="Fx: Krydset er ikke vores, eller arbejdet er ikke udført.">${esc(form.tekst || "")}</textarea>
@@ -2097,7 +2107,7 @@ function renderFaktura(body, f, back) {
   const err = id => `<div class="err" id="${id}-err" ${form.err && form.at === id ? "" : "hidden"}>${esc(form.at === id ? form.err || "" : "")}</div>`;
   let handling = "";
   if (okon && !sendt) handling = `<form class="card-b decide" id="fa-send">
-      ${harEan(f.myndighed) ? `<div class="hint">EAN ${esc(stamdata[f.myndighed].ean)}${stamdata[f.myndighed].reference ? ` · Ref. ${esc(stamdata[f.myndighed].reference)}` : ""}</div>` : `<div class="note warn-note" style="margin:0"><b>${esc(f.myndighed)} mangler EAN-nummer.</b> Uden EAN kan e-fakturaen ikke sendes via NemHandel. <button class="btn small" type="button" id="fa-stam">Udfyld stamdata</button></div>
+      ${harEan(f.myndighed) ? "" : `<div class="note warn-note" style="margin:0"><b>${esc(f.myndighed)} mangler EAN-nummer.</b> Uden EAN kan e-fakturaen ikke sendes via NemHandel. <button class="btn small" type="button" id="fa-stam">Udfyld stamdata</button></div>
         <label class="checkline"><input type="checkbox" id="fa-uden" ${form.uden ? "checked" : ""}> ${k ? "Kreditnotaen" : "Fakturaen"} er sendt på anden måde (fx som pdf)</label>`}
       <div class="field"><label for="fa-nr">Nummer i økonomisystemet</label><input type="text" id="fa-nr" maxlength="40" value="${esc(form.nr || "")}" autocomplete="off"></div>
       <div class="field"><label for="fa-dato">${k ? "Kreditnotadato" : "Fakturadato"}</label>${d24("fa-dato", form.dato || TODAY)}${k ? "" : `<span class="hint">Forfald netto ${FAKTURA.betalingsfrist} dage.</span>`}</div>
@@ -2112,8 +2122,8 @@ function renderFaktura(body, f, back) {
         ${err("fa-ryk")}<button class="btn" type="submit">Registrér rykker</button></form>` : ""}`;
   const status = `<section class="card"><div class="card-h"><h2>Status</h2>${fakPill(f)}</div><div class="card-b">
       <dl class="fields" style="grid-template-columns:minmax(0,1fr)">
-        ${sendt ? `<div><dt>Nummer i økonomisystemet</dt><dd>${esc(f.sendt.fakturanr)}</dd></div><div><dt>${k ? "Kreditnotadato" : "Fakturadato"}</dt><dd>${dk(f.sendt.dato)}</dd></div>
-          ${k ? `<div><dt>Afregning</dt><dd>${esc(myn ? (f.tilbage ? `${kr(f.tilbage)} tilbagebetales til jer.` : "Modregnet i fakturaen.") : f.afregning || "")}</dd></div>` : `<div><dt>Forfald</dt><dd>${dk(f.forfald)}</dd></div>`}`
+        ${sendt ? `<div><dt>${myn ? (k ? "Kreditnotanummer" : "Fakturanummer") : "Nummer i økonomisystemet"}</dt><dd>${esc(f.sendt.fakturanr)}</dd></div><div><dt>${k ? "Kreditnotadato" : "Fakturadato"}</dt><dd>${dk(f.sendt.dato)}</dd></div>
+          ${k ? `<div><dt>Afregning</dt><dd>${esc(myn ? (t.rest > 0 ? `${kr(t.rest)} tilbagebetales til jer.` : f.tilbage ? `Tilbagebetalt ${dk(f.betalinger.at(-1)?.dato || f.sendt.dato)}.` : "Modregnet i fakturaen.") : f.afregning || "")}</dd></div>` : `<div><dt>Forfald</dt><dd>${dk(f.forfald)}</dd></div>`}`
           : `<div><dt>Dannet</dt><dd>${dkStamp(f.dannet)}</dd></div><div><dt>Synlig for myndigheden</dt><dd>Nej, først når den er sendt</dd></div>`}
         ${kredit.length ? `<div><dt>Kreditnotaer</dt><dd>${kredit.map(x => `<button class="btn link" style="padding:0" data-fak="${esc(x.id)}">${esc(x.nr)}</button> ${x.status === "kladde" ? "(kladde)" : ""}`).join(", ")}</dd></div>` : ""}
         ${f.kreditFor ? `<div><dt>Krediterer</dt><dd>${(o => o ? `<button class="btn link" style="padding:0" data-fak="${esc(o.id)}">${esc(o.nr)}</button>` : esc(f.kreditFor))(fakturaer.find(x => x.nr === f.kreditFor))}</dd></div>` : ""}
@@ -2126,7 +2136,7 @@ function renderFaktura(body, f, back) {
   const betalinger = f.betalinger.length || f.rykkere.length ? `<section class="card"><div class="card-h"><h2>${k ? "Afregning" : "Betalinger og rykkere"}</h2></div><div class="tbl-wrap"><table class="rt"><thead><tr><th>Dato</th><th>Hvad</th><th class="r">Beløb</th></tr></thead><tbody>
       ${[...f.betalinger.map(b => ({ dato: b.dato, hvad: b.kredit ? `Modregnet kreditnota ${esc(b.kredit)}` : k ? "Tilbagebetaling" : "Betaling", beloeb: kr(b.beloeb) })), ...f.rykkere.map((r, i) => ({ dato: r.dato, hvad: `Rykker ${i + 1}${r.note && !myn ? `<br><small class="hint">${esc(r.note)}</small>` : ""}`, beloeb: "" }))]
         .sort((a, b) => a.dato.localeCompare(b.dato)).map(x => `<tr><td class="num">${dk(x.dato)}</td><td>${x.hvad}</td><td class="r num">${x.beloeb}</td></tr>`).join("")}</tbody></table></div></section>` : "";
-  const ind = f.indsigelser.length ? `<section class="card"><div class="card-h"><h2>Indsigelser</h2><span class="meta">${f.indsigelser.filter(i => !i.svar).length} åbne</span></div><div class="card-b" style="display:grid;gap:12px">
+  const ind = f.indsigelser.length ? `<section class="card"><div class="card-h"><h2>Indsigelser</h2>${(a => a ? `<span class="meta">${a} ${a === 1 ? "åben" : "åbne"}</span>` : "")(f.indsigelser.filter(i => !i.svar).length)}</div><div class="card-b" style="display:grid;gap:12px">
       ${f.indsigelser.map((i, n) => `<div class="ind${i.svar ? "" : " aaben"}"><div><b>${esc(i.sagsnr)}</b> · ${esc(i.af)} · ${dkStamp(i.tid)} ${indTag(i)}</div><p>${esc(i.tekst)}</p>
         ${i.svar ? `<div class="svar"><b>Svar: ${i.svar.udfald === "krediteres" ? "Sagen krediteres" : "Fakturaen fastholdes"}</b> · ${esc(i.svar.af)} · ${dkStamp(i.svar.tid)}<p>${esc(i.svar.tekst)}</p></div>`
           : kan ? `<form class="decide noprint" data-svar="${esc(i.sag)}"><div class="field"><span class="lbl">Svar</span><div class="row">
@@ -2137,7 +2147,7 @@ function renderFaktura(body, f, back) {
   const hist = histList.length ? `<section class="card noprint"><div class="card-h"><h2>Historik</h2></div><ul class="timeline" style="padding:0 16px 4px">${histList.slice().reverse().map(e => `<li class="${e.af === "System" ? "" : "bygherre"}"><span class="dot" aria-hidden="true">${esc(hvemKort(e.af))}</span><div><div class="meta"><b>${esc(e.af)}</b> · ${dkStamp(e.tid)}</div><p>${esc(e.tekst)}</p></div></li>`).join("")}</ul></section>` : "";
   const note = !sendt ? (k ? `Kreditnota for ${esc(f.kreditFor || "")}. Myndigheden kan ikke se kladden.` : `Sager godkendt i ${maanedNavn(f.maaned)}. Myndigheden kan ikke se kladden.`) : "";
 
-  body.innerHTML = `${pageHead(`${esc(f.nr)} · ${esc(f.myndighed)}`, { crumbs: [[back, "back"], ["", ""]], sub: `${fakArt(f)}${sendt ? "" : " (kladde)"} · ${esc(fakPeriode(f))} · ${f.linjer.length} ${f.linjer.length === 1 ? "sag" : "sager"} · ${sg}${kr(t.inkl)} inkl. moms${note ? `<br>${note}` : ""}`,
+  body.innerHTML = `${pageHead(`${esc(myn && sendt ? f.sendt.fakturanr : f.nr)} · ${esc(f.myndighed)}`, { crumbs: [[back, "back"], ["", ""]], sub: `${fakArt(f)}${sendt ? "" : " (kladde)"} · ${esc(fakPeriode(f))} · ${f.linjer.length} ${f.linjer.length === 1 ? "sag" : "sager"} · ${sg}${kr(t.inkl)} inkl. moms${note ? `<br>${note}` : ""}`,
       act: `<button class="btn" id="fa-print">Udskriv</button><button class="btn" id="fa-xlsx">Hent som Excel</button>` })}
     <div class="print-only">Fakturagrundlag fra Signalservice, Hovedstadens Letbane. ${sendt ? `Den gældende ${k ? "kreditnota" : "faktura"} er sendt fra Hovedstadens Letbanes økonomisystem med nr. ${esc(f.sendt.fakturanr)}.` : "Kladde, ikke sendt."} Udskrevet ${dk(TODAY)}.</div>
     <div class="record">
@@ -2214,16 +2224,22 @@ async function fakExcel(list, titel, filnavn) {
   const ov = ark(wb, "Fakturaer", titel, under, [{ t: "Nr.", w: 14 }, { t: "Type", w: 11 }, { t: "Vejmyndighed", w: 24 }, { t: "Periode", w: 18 }, { t: "Nr. i økonomisystemet", w: 16 },
     { t: "Fakturadato", w: 12, f: D }, { t: "Forfald", w: 12, f: D }, { t: "Ekskl. moms", w: 15, f: KR }, { t: "Moms", w: 13, f: KR }, { t: "Inkl. moms", w: 15, f: KR }, { t: "Betalt", w: 15, f: KR }, { t: "Modregnet kredit", w: 15, f: KR },
     { t: "Mangler at betale", w: 15, f: KR }, { t: "Status", w: 22, s: 1 }], { xSplit: 1 });
-  list.forEach(f => { const t = fakturaTotal(f), s = fakturaStatus(f, TODAY);
-    ov.rk([f.nr, fakArt(f), f.myndighed, fakPeriode(f), f.sendt?.fakturanr || "", xDate(f.sendt?.dato), f.type === "kredit" ? null : xDate(f.forfald), sg(f) * t.ekskl, sg(f) * t.moms, sg(f) * t.inkl, sg(f) * t.betalt, t.krediteret, sg(f) * t.rest,
-      s === "forfalden" ? `Forfalden ${forfaldenDage(f, TODAY)} dage` : FAKTURA_STATUS[s]]); });
-  const tot = ov.rk(["I alt", "", "", "", "", null, null, ...["ekskl", "moms", "inkl", "betalt"].map(k => list.reduce((x, f) => x + sg(f) * fakturaTotal(f)[k], 0)), list.reduce((x, f) => x + fakturaTotal(f).krediteret, 0), list.reduce((x, f) => x + sg(f) * fakturaTotal(f).rest, 0), ""]);
+  // every sent row adds up: Inkl − Betalt − Modregnet = Mangler (a credit note's set-off part counts on both sides with minus).
+  // Drafts are not sent, so nothing is owed on them; they are left out of the totals.
+  const penge = f => { const t = fakturaTotal(f), k = f.type === "kredit";
+    if (f.status === "kladde") return [sg(f) * t.ekskl, sg(f) * t.moms, sg(f) * t.inkl, null, null, null];
+    return k ? [-t.ekskl, -t.moms, -t.inkl, -t.betalt, -r2(t.inkl - (f.tilbage || 0)), -t.rest] : [t.ekskl, t.moms, t.inkl, t.betalt, t.krediteret, t.rest]; };
+  list.forEach(f => { const s = fakturaStatus(f, TODAY), d = forfaldenDage(f, TODAY);
+    ov.rk([f.nr, fakArt(f), f.myndighed, fakPeriode(f), f.sendt?.fakturanr || "", xDate(f.sendt?.dato), f.type === "kredit" ? null : xDate(f.forfald), ...penge(f),
+      s === "forfalden" ? `Forfalden ${d} ${d === 1 ? "dag" : "dage"}` : FAKTURA_STATUS[s]]); });
+  const sendte = list.filter(f => f.status !== "kladde");
+  const tot = ov.rk([sendte.length < list.length ? "I alt, sendte" : "I alt", "", "", "", "", null, null, ...[0, 1, 2, 3, 4, 5].map(i => r2(sendte.reduce((x, f) => x + penge(f)[i], 0))), ""]);
   tot.font = { name: "Calibri", size: 10, bold: true };
   const ln = ark(wb, "Sager", `${titel}: sager`, under, [{ t: "Nr.", w: 14 }, { t: "Vejmyndighed", w: 24 }, { t: "Sagsnummer", w: 14 }, { t: "Kryds", w: 9 }, { t: "Krydsnavn", w: 32 }, { t: "Type", w: 10 },
     { t: "Fejl registreret", w: 13, f: D }, { t: "Godkendt", w: 12, f: D }, { t: "Arbejde", w: 46 }, { t: "Beløb ekskl. moms", w: 16, f: KR }], { xSplit: 3 });
   list.forEach(f => f.linjer.forEach(l => ln.rk([f.nr, f.myndighed, l.sagsnr, l.anlaeg, ANL[l.anlaeg]?.navn || "", l.type, xDate(l.dato), xDate(l.godkendt), l.arbejde || "", sg(f) * l.beloeb])));
   const buf = await wb.xlsx.writeBuffer();
-  const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" })), download: `${filnavn.replace(/[^\wæøåÆØÅ-]+/g, "_")}.xlsx` });
+  const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(new Blob([buf], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" })), download: `${filnavn.replace(/æ/g, "ae").replace(/ø/g, "oe").replace(/å/g, "aa").replace(/Æ/g, "Ae").replace(/Ø/g, "Oe").replace(/Å/g, "Aa").replace(/[^\w-]+/g, "_")}.xlsx` });
   document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
   toast(`Excel-filen med ${list.length} ${list.length === 1 ? "faktura" : "fakturaer"} er hentet.`);
 }
@@ -2231,7 +2247,7 @@ async function fakExcel(list, titel, filnavn) {
 // ---------- list with filters (finance and the Employer) ----------
 const FAK_FILTRE = [["alle", "Alle"], ["kladde", "Kladder"], ["aaben", "Ikke betalt"], ["forfalden", "Forfaldne"], ["betalt", "Betalt"], ["kredit", "Kreditnotaer"]];
 const fakFilter = (f, k) => { const s = fakturaStatus(f, TODAY);
-  return k === "alle" || (k === "kredit" ? f.type === "kredit" : f.type === "faktura" && (k === "aaben" ? ["sendt", "delvis", "forfalden", "indsigelse"].includes(s) : k === "betalt" ? ["betalt", "krediteret"].includes(s) : s === k)); };
+  return k === "alle" || (k === "kredit" ? f.type === "kredit" : f.type === "faktura" && (k === "aaben" ? ["sendt", "delvis", "forfalden", "indsigelse", "kreditventer"].includes(s) : k === "betalt" ? ["betalt", "krediteret"].includes(s) : s === k)); };
 function fakListeHtml(alle) {
   const lf = state.flf ||= { k: "alle", m: "", q: "" }, q = lf.q.trim().toLowerCase();
   const pre = alle.filter(f => (!lf.m || f.myndighed === lf.m) && (!q || [f.nr, f.sendt?.fakturanr, f.myndighed, ...f.linjer.map(l => l.sagsnr + " " + l.anlaeg)].join(" ").toLowerCase().includes(q)));
@@ -2254,9 +2270,9 @@ function bindFakListe(body, list, rerender) {
 // per authority: invoiced, paid and outstanding
 function prMyndighedHtml() {
   const ms = MYNDIGHEDER.filter(m => m !== HL_MYN), rows = ms.map(m => ({ m, n: fakNoegletal(fakturaer.filter(f => f.myndighed === m), TODAY) })).filter(x => fakturaer.some(f => f.myndighed === x.m));
-  return `<section class="card"><div class="card-h"><h2>Pr. vejmyndighed</h2><span class="meta">Inkl. moms</span></div><div class="tbl-wrap"><table class="rt"><thead><tr><th>Vejmyndighed</th><th class="r">Faktureret i år</th><th class="r">Betalt i år</th><th class="r">Betalt sidste år</th><th class="r">Venter</th><th class="r">Forfaldent</th><th>Næste forfald</th></tr></thead>
+  return `<section class="card"><div class="card-h"><h2>Pr. vejmyndighed</h2><span class="meta">Inkl. moms</span></div><div class="tbl-wrap"><table class="rt"><thead><tr><th>Vejmyndighed</th><th class="r">Faktureret i år</th><th class="r">Betalt i år</th><th class="r">Betalt sidste år</th><th class="r">Venter</th><th class="r">Forfaldent</th>${rows.some(x => x.n.tilgode) ? `<th class="r">Skal tilbagebetales</th>` : ""}<th>Næste forfald</th></tr></thead>
     <tbody>${rows.map(({ m, n }) => `<tr><td>${esc(m)}</td><td class="r num">${kr(n.faktureretIAar - n.krediteretIAar)}</td><td class="r num">${kr(n.betaltIAar)}</td><td class="r num">${kr(n.betaltSidsteAar)}</td><td class="r num">${kr(n.venter)}</td>
-      <td class="r num"${n.forfaldent ? ' style="color:var(--error);font-weight:700"' : ""}>${kr(n.forfaldent)}</td><td class="num">${n.naeste ? dk(n.naeste.dato) : "–"}</td></tr>`).join("") || `<tr><td colspan="7" class="empty">Ingen fakturaer endnu.</td></tr>`}</tbody></table></div></section>`;
+      <td class="r num"${n.forfaldent ? ' style="color:var(--error);font-weight:700"' : ""}>${kr(n.forfaldent)}</td>${rows.some(x => x.n.tilgode) ? `<td class="r num">${n.tilgode ? kr(n.tilgode) : "–"}</td>` : ""}<td class="num">${n.naeste ? dk(n.naeste.dato) : "–"}</td></tr>`).join("") || `<tr><td colspan="8" class="empty">Ingen fakturaer endnu.</td></tr>`}</tbody></table></div></section>`;
 }
 const ventendeHtml = () => {
   const ms = [...new Set(ventende.map(v => v.myndighed))].sort((a, b) => a.localeCompare(b, "da")), sum = l => l.reduce((t, v) => t + v.beloeb, 0);
@@ -2305,7 +2321,7 @@ function renderOkonomi() {
         <td class="r num">${f.linjer.length}</td><td class="r num">${f.type === "kredit" ? "−" : ""}${kr(fakturaTotal(f).inkl)}</td><td>${harEan(f.myndighed) ? `<span class="pill ok">OK</span>` : `<span class="pill bad">Mangler</span>`}</td></tr>`).join("")}</tbody></table></div>`)}
     ${blok("Forfaldne fakturaer", forf.length, `<div class="tbl-wrap"><table class="rt"><thead><tr><th>Nr.</th><th>Vejmyndighed</th><th>Forfald</th><th class="r">Mangler</th><th>Rykkere</th><th>Status</th></tr></thead><tbody>
       ${forf.sort((a, b) => a.forfald.localeCompare(b.forfald)).map(f => `<tr ${row(f)}>${nr(f)}<td>${esc(f.myndighed)}</td><td class="num">${dk(f.forfald)}</td>
-        <td class="r num">${kr(fakturaTotal(f).rest)}</td><td>${f.rykkere.length ? `${f.rykkere.length}, senest ${dk(f.rykkere.at(-1).dato)}` : "Ingen endnu"}</td><td>${fakPill(f)}</td></tr>`).join("")}</tbody></table></div>`)}
+        <td class="r num">${(t => { const p = pause(f), due = r2(t.rest - p.tvist - p.kredit); return due < t.rest ? `${kr(due)}<br><small class="hint">af ${kr(t.rest)}</small>` : kr(t.rest); })(fakturaTotal(f))}</td><td>${f.rykkere.length ? `${f.rykkere.length}, senest ${dk(f.rykkere.at(-1).dato)}` : "Ingen endnu"}</td><td>${fakPill(f)}</td></tr>`).join("")}</tbody></table></div>`)}
     ${blok("Skal tilbagebetales", tilbage.length, `<div class="tbl-wrap"><table class="rt"><thead><tr><th>Kreditnota</th><th>Vejmyndighed</th><th>Krediterer</th><th class="r">Tilbagebetales</th></tr></thead><tbody>
       ${tilbage.map(f => `<tr ${row(f)}>${nr(f)}<td>${esc(f.myndighed)}</td><td>${esc(f.kreditFor || "")}</td><td class="r num">${kr(fakturaTotal(f).rest)}</td></tr>`).join("")}</tbody></table></div>`)}
     ${blok("Indsigelser", aabneInd.length, `<div class="tbl-wrap"><table class="rt"><thead><tr><th>Faktura</th><th>Vejmyndighed</th><th>Sag</th><th>Indsigelse</th><th>Modtaget</th></tr></thead><tbody>
@@ -2387,7 +2403,7 @@ function renderMynOkonomi(body) {
       <section class="card"><div class="card-h"><h2>Fordeling</h2><span class="meta">Kr ekskl. moms</span></div><div class="card-b">
         <div class="fgrid"><div class="field"><label for="mo-fra">Fra</label>${d24("mo-fra", st.fra)}</div><div class="field"><label for="mo-til">Til</label>${d24("mo-til", st.til)}</div></div>
         <div class="row" style="margin-bottom:12px"><button class="btn small primary" id="mo-vis">Vis</button><button class="btn small" data-mop="${y}-01-01|${TODAY}">I år</button><button class="btn small" data-mop="${y - 1}-01-01|${y - 1}-12-31">Sidste år</button><button class="btn small" data-mop="${forrige}|${TODAY}">Seneste 2 måneder</button></div>
-        <div class="hint" style="margin-bottom:8px">${dk(st.fra)} – ${dk(st.til)} · ${fakAntal(iPer.length)} · <b>${kr(total)}</b></div>
+        <div class="hint" style="margin-bottom:8px">${dk(st.fra)} – ${dk(st.til)} · ${fakOgKredit(iPer)} · <b>${kr(total)}</b></div>
         ${typer.length || kryds.length ? `<h3 class="sub-h">Pr. sagstype</h3>${krBars(typer)}<h3 class="sub-h">Pr. kryds</h3>${krBars(kryds.map(([k, v]) => [`<b>${esc(k)}</b> ${esc(ANL[k]?.navn || "")}`, v, `${k} ${ANL[k]?.navn || ""}`]))}` : `<div class="empty">${linjer.length ? "Alt faktureret i perioden er krediteret igen." : "Ingen fakturaer i perioden."}</div>`}
       </div></section></div>
     ${skadeHtml(egne)}
@@ -2569,8 +2585,12 @@ function renderMyn() {
   const pane = listPane(visible.map(c => ({ c, checks: [] })), state.mf, { presets: [["alle", "Afsluttede sager", ["godkendt"]]], order: ["godkendt"], labels: { godkendt: "Afsluttet" }, showDev: false, selKey: "msel", defaults: ["godkendt"], obj: "Sager" });
   const sel = pane.sel?.c;
   const egne = mineFakturaer();
-  const fak = sel && egne.find(f => f.type === "faktura" && f.linjer.some(l => l.sag === sel.id));
-  const kredit = sel && egne.find(f => f.type === "kredit" && f.linjer.some(l => l.sag === sel.id));
+  // every invoice and credit note with the case, oldest first; the net amount decides what the authority pays
+  const paaFak = sel ? egne.filter(f => f.linjer.some(l => l.sag === sel.id)).sort((a, b) => (a.sendt?.tid || a.dannet).localeCompare(b.sendt?.tid || b.dannet)) : [];
+  const net = sel ? linjeSum(egne, sel.id) : 0, sidst = paaFak.at(-1);
+  // approved again after the last credit note: it goes on a coming invoice
+  const igen = sidst?.type === "kredit" && (sel.afgjort || "") > (sidst.sendt?.tid || sidst.dannet);
+  const fakStatus = sel?.type === "Garanti" ? "Garantisag, faktureres ikke" : !paaFak.length || igen ? "Kommer på en kommende faktura" : net <= 0 ? "Krediteret, I betaler ikke for sagen" : "";
   const hl = state.myn === HL_MYN;
   app.innerHTML = `${pageHead("Sager", { sub: `Afsluttede og godkendte sager på ${hl ? "alle kryds langs letbanen" : `jeres kryds`}` })}
     <div class="console">${pane.html}
@@ -2579,12 +2599,11 @@ function renderMyn() {
         <div class="rec-main"><section class="card">${recTabs(sel, null)}</section></div>
         <aside class="rec-side"><section class="card"><div class="card-h">${ico("decision")}<h2>Betaling</h2></div><div class="card-b">
           <dl class="fields" style="grid-template-columns:minmax(0,1fr)">
-            <div><dt>Godkendt til betaling ekskl. moms</dt><dd class="num" style="font-size:18px;font-weight:700;color:var(--success)">${kr(total(sel))}</dd></div>
-            ${hl ? `<div><dt>Faktureres til</dt><dd>${sel.type === "Garanti" ? "Faktureres ikke (garanti)" : esc(myndighed(sel.anlaeg))}</dd></div>` : sel.type === "Garanti" ? `<div><dt>Faktura</dt><dd>Garantisag, faktureres ikke</dd></div>` : ""}
+            ${hl && sel.type !== "Garanti" ? `<div><dt>Faktureres til</dt><dd>${esc(myndighed(sel.anlaeg))}</dd></div>` : ""}
             <div><dt>Afsluttet</dt><dd>${sel.afgjort ? dk(sel.afgjort.slice(0, 10)) : "–"}</dd></div>
-            ${fak ? `<div><dt>Faktureret på</dt><dd><button class="btn link" style="padding:0" data-mfak="${esc(fak.id)}">${esc(fak.nr)}</button> · ${FAKTURA_STATUS[fakturaStatus(fak, TODAY)]}</dd></div>` : ""}
-            ${kredit ? `<div><dt>Krediteret</dt><dd><button class="btn link" style="padding:0" data-mfak="${esc(kredit.id)}">${esc(kredit.nr)}</button> · I betaler ikke for sagen</dd></div>` : ""}
-          </dl>${sel.type === "Skade" && !hl && !kredit ? `<div class="note" style="margin:10px 0 0">${skadeNote(sel)}</div>` : ""}</div></section></aside>
+            ${paaFak.length ? `<div><dt>Fakturaer</dt><dd>${paaFak.map(f => `<button class="btn link" style="padding:0" data-mfak="${esc(f.id)}">${esc(f.sendt?.fakturanr || f.nr)}</button> · ${f.type === "kredit" ? "kreditnota, " : ""}${FAKTURA_STATUS[fakturaStatus(f, TODAY)].toLowerCase()}`).join("<br>")}</dd></div>` : ""}
+            ${fakStatus && !hl ? `<div><dt>Betaling</dt><dd>${fakStatus}</dd></div>` : ""}
+          </dl>${sel.type === "Skade" && !hl && net > 0 ? `<div class="note" style="margin:10px 0 0">${skadeNote(sel)}</div>` : ""}</div></section></aside>
       </div>` : `<div class="card empty">${hl ? "Der er" : esc(state.myn) + " har"} ingen afsluttede sager endnu.</div>`}</div></div>`;
   pane.bind(app, () => render(), "mdetail");
   bindRtabs(app);
