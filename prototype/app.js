@@ -170,7 +170,7 @@ const app = document.getElementById("app");
 
 function toast(msg) { const t = document.getElementById("toast"); t.textContent = msg; t.hidden = false; clearTimeout(toast.h); toast.h = setTimeout(() => t.hidden = true, 3200); }
 const hideToast = () => { document.getElementById("toast").hidden = true; };
-document.querySelectorAll("[data-role]").forEach(b => b.addEventListener("click", () => { state.role = b.dataset.role; state.fsel = null; state.fform = null; state.fins = null; hideToast(); render(); window.scrollTo(0, 0); }));
+document.querySelectorAll("[data-role]").forEach(b => b.addEventListener("click", () => { state.role = b.dataset.role; state.fsel = null; state.rsel = null; state.fform = null; state.fins = null; hideToast(); render(); window.scrollTo(0, 0); }));
 // The page remembers who you are viewing as and where you were, so a reload does not start over (this browser only)
 const UI_KEY = "signalservice-ui-v1", UI_FIELDS = ["role", "myn", "tab", "vtab", "mtab", "otab", "anlView"];
 function saveUi() { try { localStorage.setItem(UI_KEY, JSON.stringify(Object.fromEntries(UI_FIELDS.map(k => [k, state[k]])))); } catch (e) {} }
@@ -1673,6 +1673,8 @@ const brugtFoto = (id, saved) => (saved?.fotos || []).some(f => f.id === id) || 
 // One unsaved inspection at a time: opening another asks first, so the first one is not overwritten silently
 async function aabnTilsyn(d) {
   const k = hentTkladde();
+  // a new inspection on the same case as the unsaved one is that one
+  if (k && !k.d.id && !d.id && k.d.sag && k.d.sag === d.sag) return openTilsyn(k.d, true);
   if (k && !(k.d.id ? k.d.id === d.id : k.d.newId === d.newId)) {
     const kasser = await askConfirm("Du har et tilsyn, der ikke er gemt", `${k.d.kryds ? `Tilsynet på ${k.d.kryds} er ikke gemt. ` : ""}Vil du kassere det og starte det nye? Ellers fortsætter du det.`, "Kassér og start nyt", "Fortsæt det");
     if (!kasser) return openTilsyn(k.d, true);
@@ -2150,7 +2152,9 @@ const FAK_PILL = { kladde: "warn", sendt: "info", delvis: "warn", forfalden: "ba
 const fakStatusTekst = f => { const s = fakturaStatus(f, TODAY), d = forfaldenDage(f, TODAY); return s === "forfalden" ? `Forfalden ${d} ${d === 1 ? "dag" : "dage"}` : s === "tilbagebetales" && state.role === "myn" ? "Til gode" : FAKTURA_STATUS[s]; };
 const fakPill = f => `<span class="pill ${FAK_PILL[fakturaStatus(f, TODAY)]}">${fakStatusTekst(f)}</span>`;
 const fakArt = f => f.type === "kredit" ? "Kreditnota" : "Faktura";
-const fakPeriode = f => f.type === "kredit" ? `Kredit for ${f.kreditFor}` : maanedNavn(f.maaned);
+// the number a road authority knows an invoice by: the one on the e-invoice; HL's own roles use the portal number
+const visNr = nr => state.role === "myn" ? fakturaer.find(x => x.nr === nr)?.sendt?.fakturanr || nr : nr;
+const fakPeriode = f => f.type === "kredit" ? `Kredit for ${visNr(f.kreditFor)}` : maanedNavn(f.maaned);
 const krInput = n => n.toLocaleString("da-DK", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 // Danish amounts: "1.234,56", "1234,56", "1234" and "1234.56" are read; anything else (e.g. "1,234.56") is refused
 const parseKr = v => { const s = String(v ?? "").replace(/\s|kr\.?/gi, ""); if (!s) return NaN;
@@ -2189,7 +2193,7 @@ const finTiles = n => `<div class="tiles fin">
   <div class="tile"><span class="tl">Betalt sidste år</span><span class="tv num">${kr(n.betaltSidsteAar)}</span><span class="ts">Hele ${+TODAY.slice(0, 4) - 1}</span></div>
   <div class="tile"><span class="tl">Venter på betaling</span><span class="tv num">${kr(n.venter)}</span><span class="ts">${fakAntal(n.venterAntal)}${n.omtvistet ? `, heraf ${kr(n.omtvistet)} under indsigelse` : ""}${n.afventerKredit ? `, heraf ${kr(n.afventerKredit)} afventer kreditnota` : ""}</span></div>
   <div class="tile${n.forfaldent ? " act bad" : ""}"><span class="tl">Forfaldent</span><span class="tv num"${n.forfaldent ? ' style="color:var(--error)"' : ""}>${kr(n.forfaldent)}</span><span class="ts">${fakAntal(n.forfaldentAntal)} over betalingsfristen</span></div>
-  ${n.naeste ? `<button class="tile" data-fak="${esc(n.naeste.id)}"><span class="tl">Næste forfald</span><span class="tv num">${dk(n.naeste.dato)}</span><span class="ts">${kr(n.naeste.beloeb)}${n.naeste.antal > 1 ? ` · ${fakAntal(n.naeste.antal)}` : ` · ${esc(n.naeste.nr)}`}</span></button>`
+  ${n.naeste ? `<button class="tile" data-fak="${esc(n.naeste.id)}"><span class="tl">Næste forfald</span><span class="tv num">${dk(n.naeste.dato)}</span><span class="ts">${kr(n.naeste.beloeb)}${n.naeste.antal > 1 ? ` · ${fakAntal(n.naeste.antal)}` : ` · ${esc(visNr(n.naeste.nr))}`}</span></button>`
     : `<div class="tile"><span class="tl">Næste forfald</span><span class="tv num">–</span><span class="ts">${n.forfaldent ? "Kun forfaldne fakturaer" : n.omtvistet ? "Afventer svar på indsigelse" : n.afventerKredit ? "Afventer kreditnota" : "Intet udestående"}</span></div>`}
   ${n.tilgode ? `<div class="tile act"><span class="tl">${state.role === "myn" ? "Til gode hos HL" : "Skal tilbagebetales"}</span><span class="tv num">${kr(n.tilgode)}</span><span class="ts">${n.tilgodeAntal} ${n.tilgodeAntal === 1 ? "kreditnota" : "kreditnotaer"}</span></div>` : ""}</div>`;
 // 12 months by invoice date: what is paid and what is not (credited amounts left out)
@@ -2280,7 +2284,7 @@ function renderFaktura(body, f, back) {
         ${stam?.cvr ? `<div><dt>CVR</dt><dd>${esc(stam.cvr)}</dd></div>` : ""}${stam?.reference ? `<div><dt>Reference</dt><dd>${esc(stam.reference)}</dd></div>` : ""}
         ${stam?.kontakt ? `<div><dt>Kontaktperson</dt><dd>${esc(stam.kontakt)}${stam.email ? `<br><small>${esc(stam.email)}</small>` : ""}</dd></div>` : ""}</dl></div></section>`;
   const betalinger = f.betalinger.length || f.rykkere.length ? `<section class="card"><div class="card-h"><h2>${k ? "Afregning" : "Betalinger og rykkere"}</h2></div><div class="tbl-wrap"><table class="rt"><thead><tr><th>Dato</th><th>Hvad</th><th class="r">Beløb</th></tr></thead><tbody>
-      ${[...f.betalinger.map(b => ({ dato: b.dato, hvad: b.kredit ? `Modregnet kreditnota ${esc(b.kredit)}` : k ? "Tilbagebetaling" : "Betaling", beloeb: kr(b.beloeb) })), ...f.rykkere.map((r, i) => ({ dato: r.dato, hvad: `Rykker ${i + 1}${r.note && !myn ? `<br><small class="hint">${esc(r.note)}</small>` : ""}`, beloeb: "" }))]
+      ${[...f.betalinger.map(b => ({ dato: b.dato, hvad: b.kredit ? `Modregnet kreditnota ${esc(visNr(b.kredit))}` : k ? "Tilbagebetaling" : "Betaling", beloeb: kr(b.beloeb) })), ...f.rykkere.map((r, i) => ({ dato: r.dato, hvad: `Rykker ${i + 1}${r.note && !myn ? `<br><small class="hint">${esc(r.note)}</small>` : ""}`, beloeb: "" }))]
         .sort((a, b) => a.dato.localeCompare(b.dato)).map(x => `<tr><td class="num">${dk(x.dato)}</td><td>${x.hvad}</td><td class="r num">${x.beloeb}</td></tr>`).join("")}</tbody></table></div></section>` : "";
   const ind = f.indsigelser.length ? `<section class="card"><div class="card-h"><h2>Indsigelser</h2>${(a => a ? `<span class="meta">${a} ${a === 1 ? "åben" : "åbne"}</span>` : "")(f.indsigelser.filter(i => !i.svar).length)}</div><div class="card-b" style="display:grid;gap:12px">
       ${f.indsigelser.map((i, n) => `<div class="ind${i.svar ? "" : " aaben"}"><div><b>${esc(i.sagsnr)}</b> · ${esc(i.af)} · ${dkStamp(i.tid)} ${indTag(i)}</div><p>${esc(i.tekst)}</p>
@@ -2467,7 +2471,7 @@ function renderOkonomi() {
         <td class="r num">${f.linjer.length}</td><td class="r num">${f.type === "kredit" ? "−" : ""}${kr(fakturaTotal(f).inkl)}</td><td>${harEan(f.myndighed) ? `<span class="pill ok">OK</span>` : `<span class="pill bad">Mangler</span>`}</td></tr>`).join("")}</tbody></table></div>`)}
     ${blok("Forfaldne fakturaer", forf.length, `<div class="tbl-wrap"><table class="rt"><thead><tr><th>Nr.</th><th>Vejmyndighed</th><th>Forfald</th><th class="r">Mangler</th><th>Rykkere</th><th>Status</th></tr></thead><tbody>
       ${forf.sort((a, b) => gaeldendeForfald(a).localeCompare(gaeldendeForfald(b))).map(f => `<tr ${row(f)}>${nr(f)}<td>${esc(f.myndighed)}</td><td class="num">${dk(gaeldendeForfald(f))}</td>
-        <td class="r num">${(t => { const p = pause(f), due = r2(t.rest - p.tvist - p.kredit); return due < t.rest ? `${kr(due)}<br><small class="hint">af ${kr(t.rest)}</small>` : kr(t.rest); })(fakturaTotal(f))}</td><td>${f.rykkere.length ? `${f.rykkere.length}, senest ${dk(f.rykkere.at(-1).dato)}` : "Ingen endnu"}</td><td>${fakPill(f)}</td></tr>`).join("")}</tbody></table></div>`)}
+        <td class="r num">${(t => { const p = pause(f), due = r2(t.rest - p.tvist - p.kredit - p.udsat); return due < t.rest ? `${kr(due)}<br><small class="hint">af ${kr(t.rest)}</small>` : kr(t.rest); })(fakturaTotal(f))}</td><td>${f.rykkere.length ? `${f.rykkere.length}, senest ${dk(f.rykkere.at(-1).dato)}` : "Ingen endnu"}</td><td>${fakPill(f)}</td></tr>`).join("")}</tbody></table></div>`)}
     ${blok("Skal tilbagebetales", tilbage.length, `<div class="tbl-wrap"><table class="rt"><thead><tr><th>Kreditnota</th><th>Vejmyndighed</th><th>Krediterer</th><th class="r">Tilbagebetales</th></tr></thead><tbody>
       ${tilbage.map(f => `<tr ${row(f)}>${nr(f)}<td>${esc(f.myndighed)}</td><td>${esc(f.kreditFor || "")}</td><td class="r num">${kr(fakturaTotal(f).rest)}</td></tr>`).join("")}</tbody></table></div>`)}
     ${blok("Indsigelser", aabneInd.length, `<div class="tbl-wrap"><table class="rt"><thead><tr><th>Faktura</th><th>Vejmyndighed</th><th>Sag</th><th>Indsigelse</th><th>Modtaget</th></tr></thead><tbody>
@@ -2570,7 +2574,7 @@ function skadeHtml(egne) {
   return `<section class="card" style="margin-bottom:12px"><div class="card-h"><h2>Skadesager I kan opkræve videre</h2><span class="meta">${l.length} · ${kr(l.reduce((t, y) => t + y.x.beloeb, 0))} ekskl. moms</span></div>
     <div class="tbl-wrap"><table class="rt"><thead><tr><th>Sag</th><th>Kryds</th><th>Skadedato</th><th>Anmelder og reference</th><th>Faktura</th><th class="r">Beløb ekskl. moms</th></tr></thead><tbody>
     ${l.map(({ f, x, c }) => `<tr><td class="id"><button class="btn link" style="padding:0" data-msag="${esc(c.id)}">${esc(x.sagsnr)}</button></td><td><b>${esc(x.anlaeg)}</b> ${esc(ANL[x.anlaeg]?.navn || "")}</td><td class="num">${dk(x.dato)}</td>
-      <td>${esc(c.anmelder?.navn || c.anmelder?.type || "")}${c.anmelder?.ref ? `<br><small>${esc(c.anmelder.ref)}</small>` : ""}</td><td class="id"><button class="btn link" style="padding:0" data-fak="${esc(f.id)}">${esc(f.nr)}</button> ${fakPill(f)}</td><td class="r num">${kr(x.beloeb)}</td></tr>`).join("")}</tbody></table></div></section>`;
+      <td>${esc(c.anmelder?.navn || c.anmelder?.type || "")}${c.anmelder?.ref ? `<br><small>${esc(c.anmelder.ref)}</small>` : ""}</td><td class="id"><button class="btn link" style="padding:0" data-fak="${esc(f.id)}">${esc(visNr(f.nr))}</button> ${fakPill(f)}</td><td class="r num">${kr(x.beloeb)}</td></tr>`).join("")}</tbody></table></div></section>`;
 }
 // On the Employer's case page: where the case is invoiced
 function fakInfo(c) {
