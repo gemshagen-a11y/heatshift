@@ -17,6 +17,8 @@ python3 -m http.server 8000   # http://localhost:8000
 npm test                      # retning, afstand, misvisning og hældning
 ```
 
+Appen ligger på https://find-mekka.netlify.app (Netlify-projektet `find-mekka`, udgives manuelt). Udgiv kun appens egne filer, ikke resten af repoet.
+
 ## Kilder
 
 Bynavne: [GeoNames](https://www.geonames.org/) (CC BY 4.0), byer over 50.000 indbyggere og danske byer over 5.000. Skrift: Atkinson Hyperlegible Next (SIL OFL). Magnetmodel: NOAA/BGS.

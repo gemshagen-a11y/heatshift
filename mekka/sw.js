@@ -1,5 +1,5 @@
 // Gemmer hele appen på telefonen, så den virker uden internet.
-const LAGER = 'mekka-1';
+const LAGER = 'mekka-2';
 const FILER = ['./', 'style.css', 'app.js', 'retning.js', 'wmm.js', 'byer.json', 'manifest.webmanifest',
   'fonts/atkinson.woff2', 'icons/ikon-180.png', 'icons/ikon-192.png', 'icons/ikon-512.png'];
 
