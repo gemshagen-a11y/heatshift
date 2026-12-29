@@ -1,0 +1,22 @@
+# Mekka
+
+Webapp til telefonen, der viser retningen til Mekka, hvor end i verden man er. Lavet til ældre: ét skærmbillede, store ord, ingen menuer, reklamer eller login. Den har ikke noget at gøre med Signalservice-portalen i resten af repoet.
+
+- Drej dig, til Kaabaen står under mærket. Så bliver hele skærmen grøn (inden for 5°), og Android vibrerer.
+- Retningen følger storcirklen til Kaabaen. Kompasset måler fra magnetisk nord, så appen retter med World Magnetic Model 2025 (`wmm.js`, gælder til udgangen af 2029, skal derefter opdateres).
+- Stedet bliver på telefonen. Der sendes intet til nogen server, og bynavnet slås op i `byer.json`.
+- Efter første besøg virker appen uden internet (`sw.js`). **Skift navnet i `LAGER` ved hver ny version**, ellers bliver telefonerne ved den gamle.
+- Kan telefonen ikke finde stedet, vælger man en by. Er der intet kompas, vises retningen i ord og på en fast skive.
+
+## Kør og test
+
+Kompas og placering kræver HTTPS (eller `localhost`). Der er intet byggetrin: læg mappen på en webserver.
+
+```sh
+python3 -m http.server 8000   # http://localhost:8000
+npm test                      # retning, afstand, misvisning og hældning
+```
+
+## Kilder
+
+Bynavne: [GeoNames](https://www.geonames.org/) (CC BY 4.0), byer over 50.000 indbyggere og danske byer over 5.000. Skrift: Atkinson Hyperlegible Next (SIL OFL). Magnetmodel: NOAA/BGS.

@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="da">
+<head>
+<meta charset="utf-8">
+<title>Mekka</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="Viser retningen til Mekka, hvor end i verden du er.">
+<meta name="theme-color" content="#e6efe0">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Mekka">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/ikon-192.png">
+<link rel="apple-touch-icon" href="icons/ikon-180.png">
+<link rel="preload" href="fonts/atkinson.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-trin="start">
+<main>
+  <header>
+    <h1 id="besked" aria-live="polite">Find Mekka</h1>
+    <p id="under">Hold telefonen fladt i hånden</p>
+  </header>
+
+  <svg id="skive" viewBox="20 0 360 384" role="img" aria-label="Kompas med pil mod Kaabaen">
+    <defs>
+      <radialGradient id="midte" cx=".35" cy=".25" r=".95"><stop offset="0" stop-color="#2f8a56"/><stop offset="1" stop-color="#125a36"/></radialGradient>
+      <radialGradient id="guld" cx=".35" cy=".25" r=".95"><stop offset="0" stop-color="#f2cf73"/><stop offset="1" stop-color="#cf9a2b"/></radialGradient>
+      <radialGradient id="skaer"><stop offset=".35" stop-color="#ffe9a8"/><stop offset="1" stop-color="#ffe9a8" stop-opacity="0"/></radialGradient>
+      <linearGradient id="straale" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#1b6b42"/><stop offset="1" stop-color="#3f9d68"/></linearGradient>
+    </defs>
+
+    <!-- Fast mærke: her skal Kaabaen stå -->
+    <path id="maerke" d="M176 3h48q5 0 2 5l-22 31q-4 5-8 0L174 8q-3-5 2-5z"/>
+
+    <g transform="translate(200 236)">
+      <circle class="skygge" r="141" cy="5"/>
+      <circle class="plade" r="140"/>
+      <g id="rose">
+        <g id="streger"></g>
+        <g id="bogstaver"></g>
+      </g>
+      <g id="mekka">
+        <path class="straale" d="M-19 0L-9-128H9L19 0z"/>
+        <g transform="translate(0 -139)"><g id="kaaba">
+          <circle class="skaer" r="74"/>
+          <g transform="scale(1.2)">
+            <path fill="#8c9087" d="M-42 21L0 40 42 21v6L0 47-42 27z"/>
+            <path fill="#1d1c1b" d="M-38-27L0-10V41L-38 23z"/>
+            <path fill="#0c0b0b" d="M38-27L0-10V41L38 23z"/>
+            <path fill="#d9a93c" d="M-38-17L0 0V9L-38-8z"/>
+            <path fill="#b98722" d="M38-17L0 0V9L38-8z"/>
+            <path fill="none" stroke="#5e430c" stroke-width="2" stroke-dasharray="5 2 2 2" d="M-37-12L0 4.500 37-12"/>
+            <path fill="#e3b64c" d="M15 7.500L27 2.200V23L15 28.300z"/>
+            <path fill="none" stroke="#8a6215" stroke-width="1.200" d="M21 5V25.500M17.500 9.500L24.500 6.400V21L17.500 24z"/>
+            <path fill="#cfd3c9" d="M0-44L38-27 0-10-38-27z"/>
+            <path fill="#f7f8f3" d="M0-39.500L28-27 0-14.500-28-27z"/>
+          </g>
+        </g></g>
+      </g>
+      <circle class="nav" r="64"/>
+      <g id="pil" transform="scale(-1.15)"><path d="M-30 0L-4-24V-10H28V10H-4V24z"/></g>
+      <path id="flueben" d="M-28 2L-8 22 30-20"/>
+      <text id="grader" text-anchor="middle"></text>
+    </g>
+  </svg>
+
+  <footer>
+    <button id="start" class="knap" type="button">Vis Mekka</button>
+    <p id="hjaelp"></p>
+    <p id="sted"></p>
+    <button id="skift" class="link" type="button" hidden>Vælg en anden by</button>
+  </footer>
+</main>
+
+<dialog id="byvalg" aria-labelledby="bytitel">
+  <h2 id="bytitel">Hvor er du?</h2>
+  <p id="byhvorfor">Telefonen kan ikke finde dit sted. Vælg den nærmeste by.</p>
+  <label for="soeg">Skriv navnet på byen</label>
+  <input id="soeg" type="search" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="search">
+  <ul id="byer"></ul>
+  <button id="proevigen" class="knap lys" type="button">Find mit sted automatisk</button>
+</dialog>
+<noscript>Slå JavaScript til for at bruge kompasset.</noscript>
+<script type="module" src="app.js"></script>
+</body>
+</html>
