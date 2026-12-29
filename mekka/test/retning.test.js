@@ -29,6 +29,6 @@ test('telefonens retning', () => {
 });
 
 test('ord for retning', () => {
-  assert.equal(verdenshjoerne(138), 'sydøst');
-  assert.equal(verdenshjoerne(359), 'nord');
+  assert.equal(verdenshjoerne(138), 'جنوب شرقی');
+  assert.equal(verdenshjoerne(359), 'شمال');
 });

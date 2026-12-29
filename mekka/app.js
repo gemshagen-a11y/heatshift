@@ -4,24 +4,27 @@ const $ = id => document.getElementById(id);
 const krop = document.body;
 const RAMT_IND = 5, RAMT_UD = 8; // grader; forskellen gør, at skærmen ikke blinker på grænsen
 
-let sted = null;       // { lat, lon, navn, kilde: 'gps' | 'valgt' | 'gemt' }
+let sted = null;       // { lat, lon, navn, km, kilde: 'gps' | 'gemt' | 'cirka' }
 let maal = 0;          // retning til Mekka fra geografisk nord
 let misv = 0;          // magnetisk misvisning på stedet
 let raa = null;        // seneste kompasretning, rettet til geografisk nord
 let vist = null;       // den udjævnede retning, der tegnes
 let kompas = 'venter'; // venter | virker | mangler | afvist
 let upraecis = false, lodret = false, ramt = false, side = 1, startet = false;
-let byer = null;
+let steder = null;
 
 const gem = (k, v) => { try { localStorage.setItem('mekka.' + k, JSON.stringify(v)); } catch { /* privat visning */ } };
 const hent = k => { try { return JSON.parse(localStorage.getItem('mekka.' + k)); } catch { return null; } };
+const tal = n => Math.round(n).toLocaleString('fa-IR');
+// Knappens navn i telefonens egen tilladelses-boks, som følger telefonens sprog
+const TILLAD = { da: '«Tillad»', en: '«Allow»', de: '«Erlauben»', sv: '«Tillåt»', nb: '«Tillat»', no: '«Tillat»', nl: '«Sta toe»', fr: '«Autoriser»' }[navigator.language.slice(0, 2)] ?? 'دکمهٔ اجازه';
 const skriv = (el, t) => { if (el.textContent !== t) el.textContent = t; };
 
 /* ---------- Skiven ---------- */
 $('streger').innerHTML = Array.from({ length: 72 }, (_, i) =>
-  (i + 1) % 18 > 2 ? `<path class="${i % 9 ? '' : 'stor'}" d="M0-132V${i % 9 ? -124 : -117}" transform="rotate(${i * 5})"/>` : '').join('');
-$('bogstaver').innerHTML = ['N', 'Ø', 'S', 'V'].map((b, i) =>
-  `<g transform="rotate(${i * 90}) translate(0 -116)"><text class="${i ? '' : 'n'}">${b}</text></g>`).join('');
+  (i + 2) % 18 > 4 ? `<path class="${i % 9 ? '' : 'stor'}" d="M0-132V${i % 9 ? -124 : -117}" transform="rotate(${i * 5})"/>` : '').join('');
+$('bogstaver').innerHTML = ['شمال', 'شرق', 'جنوب', 'غرب'].map((b, i) =>
+  `<g transform="rotate(${i * 90}) translate(0 -104)"><text class="${i ? '' : 'n'}">${b}</text></g>`).join('');
 const bogstaver = [...document.querySelectorAll('#bogstaver text')];
 
 function tegnSkive(retning, mekka) {
@@ -47,13 +50,14 @@ function tegn(nu) {
     krop.classList.toggle('ramt', ramt);
     document.querySelector('meta[name=theme-color]').content = ramt ? '#0c4a2b' : '#e6efe0';
     krop.dataset.trin = 'live';
-    const vej = side < 0 ? 'venstre' : 'højre';
-    skriv($('besked'), ramt ? 'Her er Mekka' : a < 25 ? `Lidt til ${vej}` : a > 150 ? 'Vend dig om' : `Drej til ${vej}`);
-    skriv($('under'), lodret ? 'Hold telefonen fladt i hånden' : ramt ? 'Du vender mod Kaabaen' : 'Drej dig, til Kaabaen er øverst');
+    const vej = side < 0 ? 'چپ' : 'راست';
+    skriv($('besked'), ramt ? 'قبله اینجاست' : a < 25 ? `کمی به ${vej}` : a > 150 ? 'به پشت سر بچرخید' : `به ${vej} بچرخید`);
+    skriv($('under'), lodret ? 'گوشی را صاف کف دست نگه دارید' : ramt ? 'رو به کعبه هستید' : 'بچرخید تا کعبه بالا بیاید');
     $('pil').setAttribute('transform', `translate(0 -14) scale(${-side} 1)`);
     $('grader').setAttribute('y', 42);
-    skriv($('grader'), Math.round(a) + '°');
-    skriv($('hjaelp'), upraecis ? 'Kompasset er usikkert. Bevæg telefonen i et stort 8-tal i luften.' : '');
+    skriv($('grader'), tal(a) + '°');
+    skriv($('hjaelp'), upraecis ? 'قطب‌نما دقیق نیست. گوشی را در هوا به شکل ∞ حرکت دهید.'
+      : sted.kilde === 'cirka' && sted.km < 400 ? 'برای جهت دقیق، مکان‌یاب گوشی را روشن کنید.' : '');
   }
   requestAnimationFrame(tegn);
 }
@@ -61,111 +65,97 @@ function tegn(nu) {
 /** Alt, der ikke ændrer sig, når telefonen drejes. */
 function visTilstand() {
   $('start').hidden = startet;
-  $('skift').hidden = !(startet && sted && sted.kilde !== 'gps');
   if (!startet) return;
   if (sted) {
-    const km = Math.round(sted.km).toLocaleString('da-DK');
-    skriv($('sted'), (sted.kilde === 'gemt' ? 'Sidst set ved ' : '') + (sted.navn ? `${sted.navn} · ` : '') + `${km}\u00a0km til\u00a0Mekka`);
+    const by = sted.navn && (sted.kilde === 'cirka' ? `حدود ${sted.navn}` : sted.navn);
+    skriv($('sted'), (by ? `${by} · ` : '') + `${tal(sted.km)}\u00a0کیلومتر تا\u00a0مکه`);
   } else skriv($('sted'), '');
   if (sted && (kompas === 'mangler' || kompas === 'afvist')) {
     krop.dataset.trin = 'fast';
     krop.classList.remove('ramt'); ramt = false;
     tegnSkive(0, maal);
-    skriv($('besked'), `Mekka er mod ${verdenshjoerne(maal)}`);
-    skriv($('under'), `${Math.round(maal)}° fra nord`);
+    skriv($('besked'), `قبله به سمت ${verdenshjoerne(maal)} است`);
+    skriv($('under'), `${tal(maal)} درجه از شمال`);
     $('grader').setAttribute('y', 11);
-    skriv($('grader'), Math.round(maal) + '°');
+    skriv($('grader'), tal(maal) + '°');
     skriv($('hjaelp'), kompas === 'afvist'
-      ? 'Kompasset er slået fra. Luk siden helt, åbn den igen, og tryk »Tillad«.'
-      : 'Her er intet kompas. Åbn siden på en mobiltelefon.');
+      ? `قطب‌نما خاموش است. صفحه را کامل ببندید، دوباره باز کنید و ${TILLAD} را بزنید.`
+      : 'این دستگاه قطب‌نما ندارد. صفحه را با گوشی موبایل باز کنید.');
   } else if (!sted || kompas === 'venter') {
     krop.dataset.trin = 'vent';
-    skriv($('besked'), 'Et øjeblik …');
-    skriv($('under'), sted ? 'Finder nord' : 'Finder dit sted');
+    skriv($('besked'), 'یک لحظه…');
+    skriv($('under'), sted ? 'در حال پیدا کردن شمال' : 'در حال پیدا کردن مکان شما');
     skriv($('hjaelp'), '');
   }
 }
 
-/* ---------- Sted ---------- */
-async function hentByer() {
-  return byer ??= await fetch('byer.json').then(r => r.json()).catch(() => null) ?? [];
+/* ---------- Sted ----------
+   Alt sker af sig selv: GPS er bedst. Imens, eller hvis GPS ikke kan bruges, vises ud fra
+   det sidste kendte sted, netforbindelsen eller (uden net) telefonens tidszone. */
+async function hentSteder() {
+  return steder ??= await fetch('steder.json').then(r => r.json()).catch(() => null) ?? { by: [], tz: {} };
 }
 
-function saetSted(lat, lon, navn, kilde) {
+/** Nærmeste by med persisk navn inden for 30 km, ellers tom. */
+async function navngiv(lat, lon) {
+  let navn = '', km = 30;
+  for (const [n, la, lo] of (await hentSteder()).by) {
+    if (Math.abs(la - lat) > 0.3) continue;
+    const d = afstandKm(lat, lon, la, lo);
+    if (d < km) { km = d; navn = n; }
+  }
+  return navn;
+}
+
+async function saetSted(lat, lon, kilde) {
+  const navn = await navngiv(lat, lon);
+  if (kilde !== 'gps' && sted?.kilde === 'gps') return; // GPS nåede det først
   sted = { lat, lon, navn, kilde, km: afstandKm(lat, lon) };
   maal = qibla(lat, lon);
   misv = misvisning(lat, lon);
   visTilstand();
 }
 
-async function navngiv(lat, lon) {
-  let bedst = null, km = 40;
-  for (const b of await hentByer()) {
-    if (Math.abs(b[2] - lat) > 0.4) continue;
-    const d = afstandKm(lat, lon, b[2], b[3]);
-    if (d < km) { km = d; bedst = b; }
+const ensZone = z => { try { return new Intl.DateTimeFormat('en', { timeZone: z }).resolvedOptions().timeZone; } catch { return z; } };
+
+/** Stedet uden GPS: { lat, lon } eller null. */
+async function omtrentligtSted() {
+  const { tz } = await hentSteder();
+  const min = Intl.DateTimeFormat().resolvedOptions().timeZone, zone = tz[min];
+  const net = await fetch('sted', { cache: 'no-store', signal: AbortSignal.timeout?.(5000) }).then(r => r.json()).catch(() => null);
+  if (Number.isFinite(net?.lat) && Number.isFinite(net?.lon)) {
+    // Med VPN ser nettet ud til at være i et andet land. Så passer tidszonen ikke, og telefonens ur vinder.
+    if (!zone || ensZone(net.tz) === ensZone(min) || afstandKm(net.lat, net.lon, ...zone) < 300) return net;
   }
-  return bedst ? bedst[0] : '';
+  return zone ? { lat: zone[0], lon: zone[1] } : null;
+}
+
+async function gaetSted() {
+  const gemt = hent('gps');
+  if (gemt && !sted) await saetSted(gemt.lat, gemt.lon, 'gemt');
+  const o = await omtrentligtSted();
+  if (!o || sted?.kilde === 'gps') return;
+  // Det gemte GPS-sted er mere præcist, medmindre man er rejst siden
+  if (!gemt || afstandKm(gemt.lat, gemt.lon, o.lat, o.lon) > 300) await saetSted(o.lat, o.lon, 'cirka');
 }
 
 let soeger = false;
-function findSted(noejagtig = false) {
-  if (soeger) return;
-  if (!navigator.geolocation) return stedFejl();
+function findSted(noejagtig = false, forsoeg = 1) {
+  if (soeger || !navigator.geolocation) return;
   soeger = true;
   navigator.geolocation.getCurrentPosition(async p => {
     soeger = false;
     const { latitude: lat, longitude: lon } = p.coords;
-    if ($('byvalg').open) $('byvalg').close();
-    saetSted(lat, lon, sted?.kilde === 'gps' ? sted.navn : '', 'gps');
+    gem('gps', { lat, lon });
+    await saetSted(lat, lon, 'gps');
     // Tæt på Mekka flytter få hundrede meter retningen meget
     if (sted.km < 50 && !noejagtig) findSted(true);
-    const navn = await navngiv(lat, lon);
-    gem('sted', { lat, lon, navn });
-    if (sted.lat === lat && sted.lon === lon) saetSted(lat, lon, navn, 'gps');
-  }, () => { soeger = false; stedFejl(); },
-  { enableHighAccuracy: noejagtig, timeout: 15000, maximumAge: noejagtig ? 0 : 300000 });
+  }, fejl => {
+    soeger = false;
+    // Nej er nej, men et langsomt GPS-signal får flere chancer i baggrunden
+    if (fejl.code !== 1 && forsoeg < 4) setTimeout(() => findSted(true, forsoeg + 1), 3000);
+  }, { enableHighAccuracy: noejagtig, timeout: 15000, maximumAge: noejagtig ? 0 : 300000 });
 }
-
-function stedFejl() {
-  if (sted) return; // vi har et sted at vise ud fra
-  aabnByvalg();
-}
-
-/* ---------- Vælg by (kun når telefonen ikke kan finde stedet) ---------- */
-const land = (() => { try { const n = new Intl.DisplayNames('da', { type: 'region' }); return k => n.of(k); } catch { return k => k; } })();
-const enkel = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ø/g, 'o').replace(/æ/g, 'ae').replace(/å|aa/g, 'a');
-
-async function visByer() {
-  const q = enkel($('soeg').value.trim()), alle = await hentByer();
-  const fund = q
-    ? alle.filter(b => enkel(b[0]).startsWith(q) || (b[4] && enkel(b[4]).startsWith(q))).slice(0, 30)
-    : alle.filter(b => b[1] === 'DK').slice(0, 12);
-  $('byer').replaceChildren(...fund.map(b => {
-    const li = document.createElement('li'), k = document.createElement('button'), s = document.createElement('small');
-    k.type = 'button';
-    s.textContent = land(b[1]);
-    k.append(b[0], s);
-    k.onclick = () => { gem('sted', { lat: b[2], lon: b[3], navn: b[0], valgt: true }); $('byvalg').close(); saetSted(b[2], b[3], b[0], 'valgt'); };
-    li.append(k);
-    return li;
-  }));
-  if (!fund.length) {
-    const li = document.createElement('li');
-    li.className = 'tom';
-    li.textContent = alle.length ? 'Byen findes ikke på listen. Prøv en større by i nærheden.' : 'Bylisten kunne ikke hentes. Tjek internettet, og prøv igen.';
-    $('byer').append(li);
-  }
-}
-function aabnByvalg() {
-  $('soeg').value = '';
-  visByer();
-  if (!$('byvalg').open) $('byvalg').showModal();
-}
-$('soeg').oninput = visByer;
-$('skift').onclick = aabnByvalg;
-$('proevigen').onclick = () => { $('byvalg').close(); findSted(); visTilstand(); };
-$('byvalg').oncancel = e => { if (!sted) e.preventDefault(); };
 
 /* ---------- Kompas ---------- */
 const skaermVinkel = () => screen.orientation?.angle ?? window.orientation ?? 0;
@@ -214,9 +204,8 @@ async function start(medTryk) {
   gem('brugt', true);
   if (svar !== 'granted') kompas = 'afvist';
   startKompas(); // lyt også efter et nej: kommer der målinger alligevel, bruges de
-  const g = hent('sted');
-  if (g) saetSted(g.lat, g.lon, g.navn, g.valgt ? 'valgt' : 'gemt');
   visTilstand();
+  gaetSted();
   findSted();
   holdTaendt();
 }
@@ -226,11 +215,11 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible' || !startet) return;
   holdTaendt();
   vist = null;
-  if (!$('byvalg').open) findSted(); // man kan være rejst siden sidst
+  findSted(); // man kan være rejst siden sidst
 });
 
 const brugtFoer = hent('brugt');
-if (!brugtFoer) skriv($('hjaelp'), 'Telefonen spørger om lov. Tryk »Tillad« hver gang.');
+if (!brugtFoer) skriv($('hjaelp'), `هر بار که گوشی اجازه خواست، ${TILLAD} را بزنید.`);
 tegnSkive(24, 24);
 requestAnimationFrame(tegn);
 if (brugtFoer) start(false);

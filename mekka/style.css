@@ -1,9 +1,9 @@
-@font-face{font-family:Atkinson;src:url(fonts/atkinson.woff2) format('woff2');font-weight:200 800;font-display:swap}
+@font-face{font-family:Vazirmatn;src:url(fonts/vazirmatn.woff2) format('woff2');font-weight:100 900;font-display:swap}
 :root{color-scheme:light;--bund:#f6f2e5;--top:#e2eedd;--blaek:#12291d;--daempet:#47594d;--groen:#125a36;--guld:#e9bd55}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
 html,body{height:100%}
-body{margin:0;background:var(--bund);color:var(--blaek);font:500 20px/1.35 Atkinson,'Helvetica Neue',Arial,sans-serif;
+body{margin:0;background:var(--bund);color:var(--blaek);font:500 20px/1.6 Vazirmatn,Tahoma,Arial,sans-serif;
   -webkit-text-size-adjust:100%;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none;overscroll-behavior:none}
 body::before,body::after{content:"";position:fixed;inset:0;z-index:-1;background:linear-gradient(var(--top),var(--bund) 45%)}
 body::after{background:linear-gradient(#0c4a2b,#17693f);opacity:0;transition:opacity .45s}
@@ -12,8 +12,8 @@ main{height:100%;max-width:560px;margin:auto;display:grid;grid-template-rows:aut
 /* Netlifys gratisplan viser et mærke nederst til højre: giv det plads, så det ikke dækker teksten */
 body:has(> #nl-badge-frame) main{padding-bottom:calc(68px + env(safe-area-inset-bottom))}
 header{min-height:112px;display:grid;align-content:center}
-h1{margin:0;font-weight:800;font-size:clamp(34px,10.4vw,50px);line-height:1.05;letter-spacing:-.01em;text-wrap:balance}
-#under{margin:8px 0 0;font-size:21px;color:var(--daempet);text-wrap:balance}
+h1{margin:0;font-weight:800;font-size:clamp(34px,10.4vw,50px);line-height:1.35;text-wrap:balance}
+#under{margin:2px 0 0;font-size:21px;color:var(--daempet);text-wrap:balance}
 p:empty{display:none}
 
 #skive{width:100%;height:0;min-height:100%;overflow:visible} /* fylder den plads, teksten lader være */
@@ -22,22 +22,20 @@ p:empty{display:none}
 .plade{fill:#fffefa;stroke:#c9d6c5;stroke-width:2}
 #streger path{stroke:#8ea394;stroke-width:1.600}
 #streger .stor{stroke:#47594d;stroke-width:3}
-#bogstaver text{font-size:27px;font-weight:700;fill:#33463a;text-anchor:middle;dominant-baseline:central}
+#bogstaver text{font-size:21px;font-weight:700;fill:#33463a;text-anchor:middle;dominant-baseline:central}
 #bogstaver .n{fill:#b3261e}
 .straale{fill:url(#straale)}
 .skaer{fill:url(#skaer);opacity:0;transition:opacity .45s}
 .nav{fill:url(#midte);stroke:#fffefa;stroke-width:5}
 #pil path{fill:#fff}
 #flueben{fill:none;stroke:#12291d;stroke-width:12;stroke-linecap:round;stroke-linejoin:round;display:none}
-#grader{font-size:31px;font-weight:800;fill:#fff}
+#grader{font-size:33px;font-weight:800;fill:#fff}
 
 footer{width:100%;display:grid;justify-items:center;align-content:end;gap:10px;min-height:92px}
 #hjaelp{margin:0;max-width:21em;font-size:20px;text-wrap:balance}
 #sted{margin:0;font-size:22px;font-weight:600;text-wrap:balance}
-.knap{width:100%;max-width:420px;min-height:76px;padding:12px 20px;border:0;border-radius:22px;background:var(--groen);color:#fff;font:800 29px/1.1 Atkinson,Arial,sans-serif;box-shadow:0 5px 0 #0a3a22;cursor:pointer}
+.knap{width:100%;max-width:420px;min-height:76px;padding:12px 20px;border:0;border-radius:22px;background:var(--groen);color:#fff;font:800 29px/1.4 Vazirmatn,Arial,sans-serif;box-shadow:0 5px 0 #0a3a22;cursor:pointer}
 .knap:active{transform:translateY(4px);box-shadow:0 1px 0 #0a3a22}
-.knap.lys{background:#fffefa;color:var(--groen);border:3px solid var(--groen);box-shadow:none;font-size:22px;min-height:64px}
-.link{min-height:52px;padding:6px 16px;border:0;background:none;color:var(--groen);font:700 20px/1.2 Atkinson,Arial,sans-serif;text-decoration:underline;text-underline-offset:4px;cursor:pointer}
 :focus-visible{outline:4px solid #b98722;outline-offset:3px}
 
 /* Kaabaen står under mærket: hele skærmen bliver grøn */
@@ -46,7 +44,6 @@ footer{width:100%;display:grid;justify-items:center;align-content:end;gap:10px;m
 .ramt #maerke{fill:var(--guld)}
 .ramt .skaer{opacity:1}
 .ramt .nav{fill:url(#guld)}
-.ramt .link{color:#fff}
 .ramt #pil,.ramt #grader{display:none}
 .ramt #flueben{display:block}
 [data-trin=start] #grader,[data-trin=vent] #grader,[data-trin=vent] #pil,[data-trin=fast] #pil{display:none}
@@ -54,20 +51,6 @@ footer{width:100%;display:grid;justify-items:center;align-content:end;gap:10px;m
 [data-trin=vent] #mekka{animation:puls 1.4s ease-in-out infinite alternate}
 @keyframes puls{to{opacity:.45}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
-
-dialog{width:min(100%,560px);max-width:none;height:100%;max-height:none;margin:0 auto;border:0;background:var(--bund);color:var(--blaek);
-  padding:calc(20px + env(safe-area-inset-top)) 18px calc(18px + env(safe-area-inset-bottom))}
-dialog[open]{display:flex;flex-direction:column;gap:10px;align-items:stretch}
-dialog::backdrop{background:var(--bund)}
-h2{margin:0;font-size:38px;line-height:1.05;font-weight:800}
-dialog p{margin:0 0 6px}
-label{font-weight:700}
-#soeg{width:100%;min-height:64px;padding:8px 18px;border:3px solid var(--groen);border-radius:16px;background:#fff;color:inherit;font:600 24px Atkinson,Arial,sans-serif;-webkit-appearance:none;appearance:none;user-select:text;-webkit-user-select:text}
-#byer{flex:1;min-height:120px;overflow-y:auto;margin:0;padding:0;list-style:none}
-#byer button{width:100%;min-height:66px;padding:8px 6px;border:0;border-bottom:2px solid #d8dfd0;background:none;color:inherit;text-align:left;font:700 24px/1.15 Atkinson,Arial,sans-serif;cursor:pointer}
-#byer small{display:block;font-size:18px;font-weight:500;color:var(--daempet)}
-#byer li.tom{padding:16px 6px}
-dialog .knap{flex:none;max-width:none}
 
 @media(orientation:landscape) and (max-height:560px){
   main{max-width:none;grid-template:1fr auto/minmax(0,1fr) minmax(0,1fr);column-gap:20px}

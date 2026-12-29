@@ -79,5 +79,5 @@ export function retningFraVinkler(alpha, beta, gamma, skaerm = 0) {
   return norm360(Math.atan2(op[0] * (1 - v) + bag[0] * v, op[1] * (1 - v) + bag[1] * v) / RAD);
 }
 
-const HJOERNER = ['nord', 'nordøst', 'øst', 'sydøst', 'syd', 'sydvest', 'vest', 'nordvest'];
+const HJOERNER = ['شمال', 'شمال شرقی', 'شرق', 'جنوب شرقی', 'جنوب', 'جنوب غربی', 'غرب', 'شمال غربی'];
 export const verdenshjoerne = d => HJOERNER[Math.round(norm360(d) / 45) % 8];

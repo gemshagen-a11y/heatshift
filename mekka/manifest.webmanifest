@@ -1,8 +1,9 @@
 {
-  "name": "Mekka",
-  "short_name": "Mekka",
-  "description": "Viser retningen til Mekka, hvor end i verden du er.",
-  "lang": "da",
+  "name": "قبله‌نما",
+  "short_name": "قبله‌نما",
+  "description": "جهت قبله را در هر جای دنیا نشان می‌دهد.",
+  "lang": "fa",
+  "dir": "rtl",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

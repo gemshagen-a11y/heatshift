@@ -1,27 +1,27 @@
 <!DOCTYPE html>
-<html lang="da">
+<html lang="fa" dir="rtl">
 <head>
 <meta charset="utf-8">
-<title>Mekka</title>
+<title>قبله‌نما</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="description" content="Viser retningen til Mekka, hvor end i verden du er.">
+<meta name="description" content="جهت قبله را در هر جای دنیا نشان می‌دهد.">
 <meta name="theme-color" content="#e6efe0">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Mekka">
+<meta name="apple-mobile-web-app-title" content="قبله‌نما">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/ikon-192.png">
 <link rel="apple-touch-icon" href="icons/ikon-180.png">
-<link rel="preload" href="fonts/atkinson.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/vazirmatn.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 </head>
 <body data-trin="start">
 <main>
   <header>
-    <h1 id="besked" aria-live="polite">Find Mekka</h1>
-    <p id="under">Hold telefonen fladt i hånden</p>
+    <h1 id="besked" aria-live="polite">قبله‌نما</h1>
+    <p id="under">گوشی را صاف کف دست نگه دارید</p>
   </header>
 
-  <svg id="skive" viewBox="20 0 360 384" role="img" aria-label="Kompas med pil mod Kaabaen">
+  <svg id="skive" viewBox="20 0 360 384" role="img" direction="ltr" aria-label="قطب‌نما با پیکان رو به کعبه">
     <defs>
       <radialGradient id="midte" cx=".35" cy=".25" r=".95"><stop offset="0" stop-color="#2f8a56"/><stop offset="1" stop-color="#125a36"/></radialGradient>
       <radialGradient id="guld" cx=".35" cy=".25" r=".95"><stop offset="0" stop-color="#f2cf73"/><stop offset="1" stop-color="#cf9a2b"/></radialGradient>
@@ -65,22 +65,13 @@
   </svg>
 
   <footer>
-    <button id="start" class="knap" type="button">Vis Mekka</button>
+    <button id="start" class="knap" type="button">نشان دادن قبله</button>
     <p id="hjaelp"></p>
     <p id="sted"></p>
-    <button id="skift" class="link" type="button" hidden>Vælg en anden by</button>
   </footer>
 </main>
 
-<dialog id="byvalg" aria-labelledby="bytitel">
-  <h2 id="bytitel">Hvor er du?</h2>
-  <p id="byhvorfor">Telefonen kan ikke finde dit sted. Vælg den nærmeste by.</p>
-  <label for="soeg">Skriv navnet på byen</label>
-  <input id="soeg" type="search" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="search">
-  <ul id="byer"></ul>
-  <button id="proevigen" class="knap lys" type="button">Find mit sted automatisk</button>
-</dialog>
-<noscript>Slå JavaScript til for at bruge kompasset.</noscript>
+<noscript>برای استفاده از قبله‌نما جاوااسکریپت را روشن کنید.</noscript>
 <script type="module" src="app.js"></script>
 </body>
 </html>
